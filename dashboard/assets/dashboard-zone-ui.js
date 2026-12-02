@@ -2,7 +2,7 @@
 
 (function (global) {
 
-  var VERSION = '20260908-22';
+  var VERSION = '20261202-3';
 
   var _zoneCodeMap = null;
   var _zoneNameMap = null;
@@ -52,20 +52,57 @@
     return t;
   }
 
-  /** Primary zone label: "Ville-Marie - 123" (short name + geo_id). */
+  /** First place in a comma list, ignoring commas inside parentheses. */
+  function firstPlace(text) {
+    var depth = 0;
+    var buf = '';
+    for (var i = 0; i < text.length; i++) {
+      var ch = text.charAt(i);
+      if (ch === '(') depth += 1;
+      else if (ch === ')') depth = Math.max(0, depth - 1);
+      else if (ch === ',' && depth === 0) return buf.trim();
+      buf += ch;
+    }
+    return String(text || '').trim();
+  }
+
+  /**
+   * Short map/table name. Drops the city prefix, extra municipalities after ";",
+   * and extra qualifiers after a comma. Keeps a short "(Sud)" so sectors stay distinct.
+   */
+  function presentZoneName(text) {
+    var t = String(text || '').trim();
+    t = t.replace(/\s+[-–—]\s+\d+(?:\.\d+)?\s*$/, '').trim();
+    var semi = t.indexOf(';');
+    if (semi >= 0) t = t.slice(0, semi).trim();
+    var colon = t.indexOf(':');
+    if (colon >= 0) t = t.slice(colon + 1).trim();
+    var wrapped = t.match(/^(.*?)\s*\(([^)]*)\)\s*$/);
+    if (wrapped) {
+      var base = wrapped[1].trim();
+      var piece = wrapped[2].split(',')[0].trim();
+      t = base && piece ? (base + ' (' + piece + ')') : (piece || base);
+    }
+    if (t.length > 28 && t.indexOf(',') >= 0) t = firstPlace(t);
+    return t;
+  }
+
+  /** Place name only. Numeric geo ids stay off the label. */
   function zoneLabel(geoId, meta) {
     meta = meta || {};
-    if (meta.zone_label) return String(meta.zone_label);
-    if (meta.dest_zone_label && String(meta.dest_geo_id) === String(geoId)) {
-      return String(meta.dest_zone_label);
-    }
-    if (meta.orig_zone_label) return String(meta.orig_zone_label);
-    var g = String(geoId != null ? geoId : '').trim();
+    var full = zoneName(geoId, meta);
+    var fromName = presentZoneName(full);
+    if (fromName) return fromName;
+    var preset = '';
+    if (meta.zone_label) preset = String(meta.zone_label);
+    else if (meta.dest_zone_label && String(meta.dest_geo_id) === String(geoId)) {
+      preset = String(meta.dest_zone_label);
+    } else if (meta.orig_zone_label) preset = String(meta.orig_zone_label);
+    var fromPreset = presentZoneName(preset);
+    if (fromPreset) return fromPreset;
     var short = zoneShortName(geoId, meta);
-    if (short && g) return short + ' - ' + g;
     if (short) return short;
-    if (g) return g;
-    return '';
+    return String(geoId != null ? geoId : '').trim();
   }
 
   /** Census-tract zone_code (SR) for display; falls back to geo_id. */
@@ -89,15 +126,18 @@
       var rest = q.slice(ZONE_SHORT_PREFIX.length + 1).trim();
       if (/^\d+$/.test(rest)) return rest;
     }
-    var nameId = q.match(/^(.+?)\s*(?:-\s*)?(\d+)$/);
-    if (nameId) {
-      var namePart = nameId[1].trim().toLowerCase();
-      var idPart = nameId[2];
-      if (_zoneNameMap && _zoneNameMap[idPart]) {
-        var shortForId = zoneShortName(idPart, { zone_name: _zoneNameMap[idPart] }).toLowerCase();
-        if (shortForId === namePart) return idPart;
+    // "Mercier - 71". A bare number, or a zone code like 4620453.02, is not a name.
+    if (!/^\d+(?:\.\d+)?$/.test(q)) {
+      var nameId = q.match(/^(.+?)\s*(?:-\s*)?(\d+)$/);
+      if (nameId && /[A-Za-zÀ-ÿ]/.test(nameId[1])) {
+        var namePart = nameId[1].trim().toLowerCase();
+        var idPart = nameId[2];
+        if (_zoneNameMap && _zoneNameMap[idPart]) {
+          var shortForId = zoneShortName(idPart, { zone_name: _zoneNameMap[idPart] }).toLowerCase();
+          if (shortForId === namePart) return idPart;
+        }
+        if (/^\d+$/.test(idPart)) return idPart;
       }
-      if (/^\d+$/.test(idPart)) return idPart;
     }
     if (_zoneNameMap) {
       var byName = null;
@@ -681,6 +721,109 @@
     return out;
   }
 
+  /** Grams used by the zone choropleth (weighted total when the API promotes it). */
+  function zoneEmissionGrams(zone) {
+    if (!zone || typeof zone !== 'object') return 0;
+    var g = zone.total_emissions_g;
+    if (g == null && zone.total_emissions_g_weighted != null) g = zone.total_emissions_g_weighted;
+    var n = Number(g);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  }
+
+  /**
+   * True when emissions fall in a range chip.
+   * Bounds match the zone-map API: min_g = minKg * 1000, max_g = maxKg * 1000, both inclusive.
+   */
+  function presetMatchesEmissionG(preset, grams) {
+    if (!preset || preset.id === 'all') return true;
+    var g = Number(grams) || 0;
+    if (!Number.isFinite(g) || g < 0) g = 0;
+    var minG = (Number(preset.minKg) || 0) * 1000;
+    var maxRaw = preset.maxKg;
+    var maxG = (maxRaw == null || maxRaw === '') ? null : Number(maxRaw) * 1000;
+    if (g < minG) return false;
+    if (maxG == null || !Number.isFinite(maxG)) return true;
+    return g <= maxG;
+  }
+
+  function presetHasZones(preset, zones) {
+    if (!preset || preset.id === 'all') return true;
+    var list = zones || [];
+    for (var i = 0; i < list.length; i++) {
+      var row = list[i];
+      var g = (typeof row === 'number') ? row : zoneEmissionGrams(row);
+      if (presetMatchesEmissionG(preset, g)) return true;
+    }
+    return false;
+  }
+
+  /** Drop range chips that match no zone. Pass zones=null while the full map is still loading. */
+  function visibleRangePresets(presets, zones) {
+    var list = presets || [];
+    if (zones == null) return list.slice();
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      if (presetHasZones(list[i], zones)) out.push(list[i]);
+    }
+    return out;
+  }
+
+  function emissionRangeIsFull(minKg, maxKg) {
+    return (Number(minKg) || 0) <= 0 && (maxKg == null || maxKg === '');
+  }
+
+  function filterZonesByEmissionRange(zones, minKg, maxKg) {
+    var list = zones || [];
+    if (emissionRangeIsFull(minKg, maxKg)) return list;
+    var preset = {
+      id: 'range',
+      minKg: Number(minKg) || 0,
+      maxKg: maxKg == null || maxKg === '' ? null : Number(maxKg),
+    };
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      if (presetMatchesEmissionG(preset, zoneEmissionGrams(list[i]))) out.push(list[i]);
+    }
+    return out;
+  }
+
+  /** Keep the original payload when the range is open, so repeat "All" applies stay cheap. */
+  function filterZoneMapPayload(payload, minKg, maxKg) {
+    if (!payload || emissionRangeIsFull(minKg, maxKg)) return payload;
+    var zones = filterZonesByEmissionRange(payload.zones || [], minKg, maxKg);
+    var ids = {};
+    for (var i = 0; i < zones.length; i++) {
+      if (zones[i] && zones[i].geo_id != null) ids[String(zones[i].geo_id)] = true;
+    }
+    var preset = {
+      id: 'range',
+      minKg: Number(minKg) || 0,
+      maxKg: maxKg == null || maxKg === '' ? null : Number(maxKg),
+    };
+    var gj = payload.geojson;
+    if (gj && gj.features) {
+      var features = [];
+      for (var j = 0; j < gj.features.length; j++) {
+        var feature = gj.features[j];
+        var props = feature && feature.properties;
+        var id = props && props.geo_id != null ? String(props.geo_id) : '';
+        if (id) {
+          if (ids[id]) features.push(feature);
+        } else if (presetMatchesEmissionG(preset, zoneEmissionGrams(props))) {
+          features.push(feature);
+        }
+      }
+      gj = { type: 'FeatureCollection', features: features };
+    }
+    var next = {};
+    for (var key in payload) {
+      if (Object.prototype.hasOwnProperty.call(payload, key)) next[key] = payload[key];
+    }
+    next.zones = zones;
+    next.geojson = gj;
+    return next;
+  }
+
   function renderSelectionChips(host, ids, labelForId, onRemove) {
     if (!host) return;
     host.innerHTML = '';
@@ -763,6 +906,20 @@
     mergeIncomingPayloads: mergeIncomingPayloads,
 
     renderSelectionChips: renderSelectionChips,
+
+    zoneEmissionGrams: zoneEmissionGrams,
+
+    presetMatchesEmissionG: presetMatchesEmissionG,
+
+    presetHasZones: presetHasZones,
+
+    visibleRangePresets: visibleRangePresets,
+
+    emissionRangeIsFull: emissionRangeIsFull,
+
+    filterZonesByEmissionRange: filterZonesByEmissionRange,
+
+    filterZoneMapPayload: filterZoneMapPayload,
 
   };
 

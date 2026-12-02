@@ -105,6 +105,35 @@
   font-size: clamp(0.7rem, 1.3vw, 0.78rem);
 }
 
+@keyframes liveHintSpin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes liveHintPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.45); }
+  50% { box-shadow: 0 0 0 5px rgba(251, 191, 36, 0); }
+}
+
+header.shell #liveHint.is-loading {
+  color: #fde68a;
+  border-color: rgba(251, 191, 36, 0.85);
+  background: rgba(251, 191, 36, 0.14);
+  animation: liveHintPulse 1.35s ease-in-out infinite;
+}
+
+header.shell #liveHint.is-loading::before {
+  content: "";
+  display: inline-block;
+  width: 0.55rem;
+  height: 0.55rem;
+  margin-right: 0.45rem;
+  border: 2px solid rgba(253, 230, 138, 0.35);
+  border-top-color: #fde68a;
+  border-radius: 50%;
+  vertical-align: -0.08rem;
+  animation: liveHintSpin 0.7s linear infinite;
+}
+
 .dash-spa-host .charts-row-2 .card,
 .dash-spa-host .charts-stack .card {
   min-width: 0;

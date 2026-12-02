@@ -473,12 +473,18 @@
     return fetchJson('/api/od/zone_sidebar?' + q.toString(), 60000).then(function (data) {
       if (seq !== zoneSidebarReq) return;
       var stats = null;
-      var label = (data && data.zone_label) || instantLabel || ids[0];
+      var label = instantLabel || (data && data.zone_label) || '';
+      if (window.DashZoneUi && DashZoneUi.zoneLabel && label) {
+        label = DashZoneUi.zoneLabel(ids[0], { zone_name: label, zone_label: label }) || label;
+      }
+      if (!label) label = ids[0];
       if (data && data.stats) {
         stats = Object.assign({}, data.stats, {
           zone_label: label,
           kpi_scope: 'zone',
-          geo_ids: (data && data.geo_ids) || ids,
+          geo_ids: (instantStats && instantStats.geo_ids && instantStats.geo_ids.length)
+            ? instantStats.geo_ids
+            : ((data && data.geo_ids) || ids),
         });
         applyKpiStats(stats, activeView);
       }

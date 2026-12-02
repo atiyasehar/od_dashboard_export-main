@@ -16,7 +16,7 @@
   <link rel="stylesheet" href="assets/dashboard-shell.css?v=11" />
   <link rel="stylesheet" href="assets/dashboard-embed.css?v=10" />
   <script src="assets/dashboard-embed.js?v=1"></script>
-  <script src="assets/dashboard-zone-ui.js?v=22"></script>
+  <script src="assets/dashboard-zone-ui.js?v=27"></script>
   <script src="assets/loading-overlay.js?v=11"></script>
   <style>
     :root {
@@ -446,6 +446,7 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="assets/dashboard-map-basemap.js?v=14"></script>
   <script src="assets/dashboard-map-transit.js?v=5"></script>
+  <script src="assets/dashboard-map-artm.js?v=4"></script>
   <script>
     const IS_EMBED = !!(window.DashEmbed && DashEmbed.isEmbed);
     const CACHE_TTL_MS = 60 * 60 * 1000;
@@ -556,6 +557,12 @@
     // Top-N incoming flows for every zone, fetched once and served from memory.
     let allFlowsCache = null;     // { [destGeoId]: payload } once loaded, else null
     let allFlowsPromise = null;   // in-flight bulk fetch
+    /** Zone choropleth and bulk incoming flows, kept per attribution so tab switches do not refetch. */
+    const zonePayloadByMode = { rules: null, dest: null };
+    const zoneLoadByMode = { rules: null, dest: null };
+    const flowsCacheByMode = { rules: null, dest: null };
+    const flowsPromiseByMode = { rules: null, dest: null };
+    let zoneSwitchSeq = 0;
 
     function apiBase() {
       const override = (qs.get('api') || '').trim().replace(/\/$/, '');
@@ -567,7 +574,7 @@
       return '';
     }
     const API = apiBase();
-    const CACHE_KEY = () => 'popgen_od_flows_zone_v7_nz_' + zoneBy + '_' + (API || 'same') + '_island';
+    const CACHE_KEY = () => 'popgen_od_flows_zone_v8_artm_' + zoneBy + '_' + (API || 'same') + '_island';
     let polygonUpgradePromise = null;
 
     function flowsAllCacheKey() {
@@ -722,10 +729,13 @@
         const stats = (window.DashZoneUi && DashZoneUi.aggregateZoneStats)
           ? Object.assign({}, DashZoneUi.aggregateZoneStats(rows), { geo_ids: ids, kpi_scope: 'zone' })
           : Object.assign({}, (rows[0] || {}), { geo_ids: ids });
+        const tractIds = (window.DashMapArtm && DashMapArtm.expandToTracts)
+          ? DashMapArtm.expandToTracts(ids)
+          : ids;
         window.parent.postMessage({
           type: 'dash-zone-select',
-          geo_id: ids[0],
-          geo_ids: ids,
+          geo_id: tractIds[0] || ids[0],
+          geo_ids: tractIds,
           zone_by: zoneBy === 'dest' ? 'dest' : 'rules',
           clear: false,
           stats,
@@ -811,12 +821,9 @@
     async function switchZoneBy(next) {
       const zb = next === 'dest' ? 'dest' : 'rules';
       if (zb === zoneBy) return;
+      const seq = ++zoneSwitchSeq;
       zoneBy = zb;
-      allFlowsCache = null;
-      allFlowsPromise = null;
-      mapInitialFitDone = false;
-      try { sessionStorage.removeItem(CACHE_KEY()); } catch (_) {}
-      try { sessionStorage.removeItem(flowsAllCacheKey()); } catch (_) {}
+      allFlowsCache = flowsCacheByMode[zb] || null;
       updateZoneByUi();
       syncUrl();
       clearFlowLayers();
@@ -825,22 +832,28 @@
       allFlows = [];
       flowSummary = null;
       intraZoneFlow = null;
-      setHintLoading('Loading ' + zoneMapModeLabel().toLowerCase() + '…');
-      await loadZoneMapCurrent(true);
-      applyZonePayload();
-      if (map) {
-        map.invalidateSize();
-        window.setTimeout(() => map.invalidateSize(), 120);
-      }
-      polygonUpgradePromise = Promise.resolve();
-      const bulkP = loadAllFlows();
-      if (destGeoId) {
-        setHintLoading('Loading incoming flows for <strong class="sel">' + destSelectionLabel() + '</strong>…');
-        await loadIncomingFlows();
+      if (zonePayloadByMode[zb]) {
+        zonePayload = zonePayloadByMode[zb];
+        applyZonePayload();
       } else {
-        setHintReady();
+        setHintLoading('Loading ' + zoneMapModeLabel().toLowerCase() + '…');
+        zonePayload = await loadZoneMapFor(zb, true);
+        if (seq !== zoneSwitchSeq) return;
+        applyZonePayload();
       }
-      bulkP.then(() => { if (destGeoId && allFlowsCache) loadIncomingFlows().catch(() => {}); });
+      if (map) map.invalidateSize();
+      if (!destGeoId) {
+        setHintReady();
+        loadAllFlowsFor(zb).catch(() => {});
+        return;
+      }
+      if (!flowsCacheByMode[zb]) {
+        setHintLoading('Loading incoming flows for <strong class="sel">' + destSelectionLabel() + '</strong>…');
+      }
+      await loadAllFlowsFor(zb);
+      if (seq !== zoneSwitchSeq) return;
+      allFlowsCache = flowsCacheByMode[zb] || null;
+      await loadIncomingFlows(false);
     }
 
     function showLoadError(err) {
@@ -877,6 +890,7 @@
       map.getPane('flowLabelPane').style.pointerEvents = 'none';
       DashMapBasemap.addTo(map, 'light_all');
       if (window.DashMapTransit) DashMapTransit.attach(map);
+      if (window.DashMapArtm) DashMapArtm.attach(map);
       flowArcLayer = L.layerGroup().addTo(map);
       flowLabelLayer = L.layerGroup().addTo(map);
       map.fitBounds([[45.38, -74.0], [45.68, -73.35]], { animate: false });
@@ -892,6 +906,7 @@
 
     function renderCmmZoneBoundaries() {
       clearCmmBoundaryLayer();
+      return;
       if (!map || !destGeoId || !cmmZoneGeojson?.features?.length) return;
 
       cmmBoundaryLayer = L.geoJSON(cmmZoneGeojson, {
@@ -1017,6 +1032,7 @@
       const fromData = (window.DashZoneUi && DashZoneUi.parseGeoIdList)
         ? DashZoneUi.parseGeoIdList(data.dest_geo_ids || data.dest_geo_id)
         : String(data.dest_geo_id || destGeoId).split(',').map((s) => s.trim()).filter(Boolean);
+      if (window.DashMapArtm && DashMapArtm.sameZones) return DashMapArtm.sameZones(ids, fromData);
       if (fromData.length !== ids.length) return false;
       const a = ids.slice().sort().join(',');
       const b = fromData.slice().sort().join(',');
@@ -1502,7 +1518,7 @@
       }).addTo(flowLabelLayer);
     }
 
-    function renderFlowsOnMap(flows) {
+    function renderFlowsOnMap(flows, fitMap) {
       if (!flowArcLayer || !flowLabelLayer) return;
       clearFlowLayers();
       if (!flows.length || !destGeoId) return;
@@ -1584,7 +1600,7 @@
         }).addTo(flowLabelLayer);
         bounds.push(destPt);
       }
-      if (bounds.length) {
+      if (fitMap !== false && bounds.length) {
         try {
           map.fitBounds(L.latLngBounds(bounds), { padding: [52, 52], maxZoom: 12 });
         } catch (_) {}
@@ -1616,7 +1632,7 @@
       }
     }
 
-    function applyFlows() {
+    function applyFlows(fitMap) {
       const sorted = sortAllFlows(rankedFlowsList());
       const total = sorted.length;
       const rankOffset = flowShowAll ? 0 : (flowPage - 1) * FLOW_PAGE_SIZE;
@@ -1636,7 +1652,7 @@
       });
       incomingOriginGeoIds = new Set(incomingOriginStyles.keys());
       renderZones(false);
-      renderFlowsOnMap(shown.filter(f => !isIntraZoneFlow(f)));
+      renderFlowsOnMap(shown.filter(f => !isIntraZoneFlow(f)), fitMap);
       refreshZoneHighlights();
 
       const totals = zoneTotalFromSummary();
@@ -1654,9 +1670,14 @@
           'style="display:inline-block;min-width:1.6rem;text-align:center;padding:1px 5px;border-radius:5px;' +
           'background:rgba(12,17,25,0.9);border:2px solid ' + badgeCol + ';color:#e8eef7;' +
           'font-size:0.72rem;font-weight:700">#' + globalRank + '</span>';
+        const shortName = isIntra ? '' : zoneCt(f.orig_geo_id, f);
+        const fullName = isIntra ? '' : String(f.zone_name || f.orig_zone_name || shortName);
+        const nameTitle = (!isIntra && fullName && fullName !== shortName)
+          ? ' title="' + fullName.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;') + '"'
+          : '';
         const zoneLabel = isIntra
           ? '<strong>Intra-zone</strong>'
-          : '<strong>' + zoneCt(f.orig_geo_id, f) + '</strong>';
+          : '<strong' + nameTitle + '>' + shortName + '</strong>';
         tr.innerHTML =
           '<td>' + rankBadge + '</td>' +
           '<td>' + zoneLabel + '</td>' +
@@ -1686,13 +1707,17 @@
       return (Number(f.trips) || 0) > 0 || (Number(f.total_emissions_g) || 0) > 0;
     }
 
-    function applyIncomingPayload(data) {
+    function applyIncomingPayload(data, fitMap) {
       if (!flowsMatchDest(data)) return;
       flowSummary = data;
       intraZoneFlow = (data.intra_zone && Number(data.intra_zone.trips) > 0)
         ? data.intra_zone
         : null;
-      allFlows = (data.flows || [])
+      let rawFlows = data.flows || [];
+      if (window.DashMapArtm && typeof DashMapArtm.rollupOriginFlows === 'function') {
+        rawFlows = DashMapArtm.rollupOriginFlows(rawFlows);
+      }
+      allFlows = rawFlows
         .filter(flowHasMetrics)
         .map(f => ({
         orig_geo_id: f.orig_geo_id,
@@ -1702,6 +1727,8 @@
         total_distance_km: f.total_distance_km,
         orig_lat: f.orig_lat, orig_lon: f.orig_lon,
         dest_lat: f.dest_lat, dest_lon: f.dest_lon,
+        zone_name: f.zone_name || '',
+        zone_label: f.zone_label || '',
       }));
       rebuildFlowPageOptions(rankedFlowsList().length || data.origin_zone_count || 0);
       document.getElementById('hint').innerHTML =
@@ -1709,7 +1736,7 @@
         flowSortLabelText() + '</strong> (' + flowPageLabel(rankedFlowsList().length) + ').';
       updateClearDestBtn();
       renderFlowDestChips();
-      applyFlows();
+      applyFlows(fitMap);
       notifyParentZoneSelection();
     }
 
@@ -1733,27 +1760,43 @@
     // Fetch top-N incoming flows for every zone exactly once; later clicks are served
     // from memory without hitting the database.
     function loadAllFlows() {
-      if (allFlowsCache) return Promise.resolve(allFlowsCache);
-      if (allFlowsPromise) return allFlowsPromise;
-      const cached = readAllFlowsCache();
-      if (cached) { allFlowsCache = cached; return Promise.resolve(cached); }
+      return loadAllFlowsFor(zoneBy);
+    }
+    function loadAllFlowsFor(mode) {
+      const zb = mode === 'dest' ? 'dest' : 'rules';
+      if (flowsCacheByMode[zb]) {
+        if (zb === zoneBy) allFlowsCache = flowsCacheByMode[zb];
+        return Promise.resolve(flowsCacheByMode[zb]);
+      }
+      if (flowsPromiseByMode[zb]) return flowsPromiseByMode[zb];
+      const previous = zoneBy;
+      zoneBy = zb;
+      let cached = null;
+      try { cached = readAllFlowsCache(); } finally { zoneBy = previous; }
+      if (cached) {
+        flowsCacheByMode[zb] = cached;
+        if (zb === zoneBy) allFlowsCache = cached;
+        return Promise.resolve(cached);
+      }
       const q = new URLSearchParams({
-        zone_by: zoneBy,
+        zone_by: zb,
         limit: 'all',
-        _: String(Date.now()),
       });
       if (islandOnly) q.set('island_only', '1');
-      allFlowsPromise = fetchJson('/api/od/zone_incoming_flows_all?' + q.toString(), 180000)
+      flowsPromiseByMode[zb] = fetchJson('/api/od/zone_incoming_flows_all?' + q.toString(), 180000)
         .then(data => {
           if (data && data.supported && data.zones) {
-            allFlowsCache = data.zones;
-            writeAllFlowsCache(data.zones);
+            flowsCacheByMode[zb] = data.zones;
+            const active = zoneBy;
+            zoneBy = zb;
+            try { writeAllFlowsCache(data.zones); } finally { zoneBy = active; }
           }
-          return allFlowsCache;
+          if (zb === zoneBy) allFlowsCache = flowsCacheByMode[zb] || null;
+          return flowsCacheByMode[zb] || null;
         })
         .catch(e => { console.warn('bulk flows prefetch failed:', e); return null; })
-        .finally(() => { allFlowsPromise = null; });
-      return allFlowsPromise;
+        .finally(() => { flowsPromiseByMode[zb] = null; });
+      return flowsPromiseByMode[zb];
     }
 
     function emptyIncomingPayload(id) {
@@ -1767,30 +1810,33 @@
       };
     }
 
-    async function loadIncomingFlows() {
+    async function loadIncomingFlows(fitMap) {
       const ids = selectedDestList();
       if (!ids.length) {
         resetFlowsUiAfterClear();
         return;
       }
+      const tractIds = (window.DashMapArtm && DashMapArtm.expandToTracts)
+        ? DashMapArtm.expandToTracts(ids)
+        : ids;
       if (allFlowsCache) {
         ++flowsLoadSeq;
         if (flowsFetchAbort) { flowsFetchAbort.abort(); flowsFetchAbort = null; }
-        const payloads = ids.map((id) => allFlowsCache[String(id)] || emptyIncomingPayload(id));
-        const merged = (ids.length === 1)
+        const payloads = tractIds.map((id) => allFlowsCache[String(id)] || emptyIncomingPayload(id));
+        const merged = (tractIds.length === 1)
           ? payloads[0]
           : ((window.DashZoneUi && DashZoneUi.mergeIncomingPayloads)
-            ? DashZoneUi.mergeIncomingPayloads(ids, payloads)
+            ? DashZoneUi.mergeIncomingPayloads(tractIds, payloads)
             : payloads[0]);
-        applyIncomingPayload(merged);
+        applyIncomingPayload(merged, fitMap);
         return;
       }
       const seq = ++flowsLoadSeq;
       if (flowsFetchAbort) flowsFetchAbort.abort();
       flowsFetchAbort = new AbortController();
       const q = new URLSearchParams({
-        dest_geo_id: ids.join(','),
-        dest_geo_ids: ids.join(','),
+        dest_geo_id: tractIds.join(','),
+        dest_geo_ids: tractIds.join(','),
         limit: 'all',
         zone_by: zoneBy,
         _: String(Date.now()),
@@ -1803,7 +1849,7 @@
           flowsFetchAbort.signal
         );
         if (seq !== flowsLoadSeq) return;
-        applyIncomingPayload(data);
+        applyIncomingPayload(data, fitMap);
       } catch (e) {
         if (e && e.name === 'AbortError') return;
         if (seq !== flowsLoadSeq) return;
@@ -1842,9 +1888,12 @@
     });
 
     async function selectZone(geoId, ev, replaceAll) {
-      const incoming = (window.DashZoneUi && DashZoneUi.parseGeoIdList)
+      const parsed = (window.DashZoneUi && DashZoneUi.parseGeoIdList)
         ? DashZoneUi.parseGeoIdList(geoId)
         : (Array.isArray(geoId) ? geoId.map(String) : [String(geoId || '')]).filter(Boolean);
+      const incoming = (window.DashMapArtm && DashMapArtm.canonicalizeSelection)
+        ? DashMapArtm.canonicalizeSelection(parsed)
+        : parsed;
       if (!incoming.length) return;
       const toggle = !replaceAll && window.DashZoneUi && DashZoneUi.clickIsMultiToggle
         ? DashZoneUi.clickIsMultiToggle(ev)
@@ -1868,6 +1917,7 @@
         return;
       }
       if (!replaceAll && next.join(',') === selectedDestList().join(',')) return;
+      const keepView = toggle && selectedDestList().length > 0;
       setDestSelection(next);
       syncUrl();
       updateZoneByUi();
@@ -1890,7 +1940,7 @@
       document.getElementById('hint').innerHTML =
         'Loading incoming flows for <strong class="sel">' + destSelectionLabel() + '</strong>…';
       try {
-        await loadIncomingFlows();
+        await loadIncomingFlows(keepView ? false : true);
       } catch (e) {
         document.getElementById('err').style.display = 'block';
         document.getElementById('err').textContent = String(e && e.message ? e.message : e);
@@ -1926,27 +1976,59 @@
       }
     }
 
+    function rollZonePayload(payload) {
+      return (window.DashMapArtm && DashMapArtm.rollupPayload)
+        ? DashMapArtm.rollupPayload(payload)
+        : payload;
+    }
+    async function loadZoneMapFor(mode, includeGeojson) {
+      const zb = mode === 'dest' ? 'dest' : 'rules';
+      const ready = zonePayloadByMode[zb];
+      if (ready && (!includeGeojson || (ready.geojson && ready.geojson.features && ready.geojson.features.length))) {
+        return ready;
+      }
+      if (zoneLoadByMode[zb]) return zoneLoadByMode[zb];
+      zoneLoadByMode[zb] = (async () => {
+        const savedZoneBy = zoneBy;
+        zoneBy = zb;
+        let cached = null;
+        try {
+          cached = includeGeojson ? readZoneCache(true) : readZoneCache(false);
+        } finally {
+          zoneBy = savedZoneBy;
+        }
+        if (cached) {
+          zonePayloadByMode[zb] = rollZonePayload(cached);
+          return zonePayloadByMode[zb];
+        }
+        const zq = new URLSearchParams({
+          zone_by: zb,
+          min_kg: '0',
+          include_geojson: includeGeojson ? '1' : '0',
+        });
+        if (islandOnly) zq.set('island_only', '1');
+        const raw = await fetchJson('/api/od/zone_map?' + zq.toString(), includeGeojson ? 300000 : 120000);
+        if (raw && raw.error) {
+          throw new Error(raw.message || raw.error || 'od zone_map failed');
+        }
+        let payload = parseZoneMapResponse(raw);
+        if (window.DashMapArtm && DashMapArtm.ready) {
+          try { await DashMapArtm.ready(); } catch (_) { /* keep census-tract polygons */ }
+        }
+        payload = rollZonePayload(payload);
+        if (!payload.zones?.length && !payload.geojson?.features?.length) {
+          throw new Error('No OD zone data. Restore data/db/od_dashboard_tables.dump and check /api/health.');
+        }
+        zonePayloadByMode[zb] = payload;
+        const previous = zoneBy;
+        zoneBy = zb;
+        try { writeZoneCache(payload); } finally { zoneBy = previous; }
+        return payload;
+      })().finally(() => { zoneLoadByMode[zb] = null; });
+      return zoneLoadByMode[zb];
+    }
     async function loadZoneMapCurrent(includeGeojson) {
-      const cached = includeGeojson ? readZoneCache(true) : readZoneCache(false);
-      if (cached) {
-        zonePayload = cached;
-        return;
-      }
-      const zq = new URLSearchParams({
-        zone_by: zoneBy,
-        min_kg: '0',
-        include_geojson: includeGeojson ? '1' : '0',
-      });
-      if (islandOnly) zq.set('island_only', '1');
-      let raw = await fetchJson('/api/od/zone_map?' + zq.toString(), includeGeojson ? 300000 : 120000);
-      if (raw && raw.error) {
-        throw new Error(raw.message || raw.error || 'od zone_map failed');
-      }
-      zonePayload = parseZoneMapResponse(raw);
-      if (!zonePayload.zones?.length && !zonePayload.geojson?.features?.length) {
-        throw new Error('No OD zone data. Restore data/db/od_dashboard_tables.dump and check /api/health.');
-      }
-      writeZoneCache(zonePayload);
+      zonePayload = await loadZoneMapFor(zoneBy, includeGeojson);
     }
 
     function applyZonePayload() {
@@ -2121,7 +2203,13 @@
           await loadIncomingFlows();
         }
         bulkP.then(() => {
-          if (destGeoId && allFlowsCache) loadIncomingFlows().catch(() => {});
+          if (destGeoId && (allFlowsCache || flowsCacheByMode[zoneBy])) {
+            allFlowsCache = flowsCacheByMode[zoneBy] || allFlowsCache;
+            loadIncomingFlows(false).catch(() => {});
+          }
+          const other = zoneBy === 'dest' ? 'rules' : 'dest';
+          loadZoneMapFor(other, true).catch(() => {});
+          loadAllFlowsFor(other).catch(() => {});
         });
       } catch (err) {
         showLoadError(err);

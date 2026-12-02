@@ -18,6 +18,7 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="assets/dashboard-map-basemap.js?v=14"></script>
   <script src="assets/dashboard-map-transit.js?v=5"></script>
+  <script src="assets/dashboard-map-artm.js?v=4"></script>
   <script src="https://cdn.jsdelivr.net/npm/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
@@ -223,6 +224,7 @@
       pointer-events: none;
       line-height: 1.1;
     }
+    path.zone-boundary-highlight,
     .zone-boundary-highlight path {
       pointer-events: none;
       stroke-linejoin: round;
@@ -371,7 +373,7 @@
 
   <script src="assets/dashboard-nav.js?v=17"></script>
   <script src="assets/dashboard-config.js?v=3"></script>
-  <script src="assets/dashboard-zone-ui.js?v=22"></script>
+  <script src="assets/dashboard-zone-ui.js?v=27"></script>
   <script>
     const IS_EMBED = !!(window.DashEmbed && DashEmbed.isEmbed);
 
@@ -411,6 +413,12 @@
     ];
     const mapViews = {};
     let activePresetId = 'all';
+    /** Full unfiltered zone lists, keyed by view, so empty range chips stay hidden after a filter. */
+    let emissionCensus = { rules: null, dest: null };
+    /** Rolled-up maps from the one unfiltered fetch. Range chips filter this in memory. */
+    let fullZonePayloads = { rules: null, dest: null };
+    let fullZoneLoad = null;
+    let rangeApplyToken = 0;
     let zoneEmissionScale = { minG: 0, maxG: 1 };
     let bootCache = null;
     let selectedZoneId = null;
@@ -437,6 +445,13 @@
     function activeViewKey() {
       if (window.DashNav && DashNav.readAttribution('rules') === 'dest') return 'dest';
       return 'rules';
+    }
+
+    function setMapHint(viewKey) {
+      const view = viewKey || activeViewKey();
+      const hint = document.getElementById('liveHint');
+      if (hint) hint.textContent = view === 'dest' ? 'Destination zone map' : 'Rules-based zone map';
+      if (IS_EMBED && window.DashEmbed) DashEmbed.syncHint();
     }
 
     function findZoneRow(geoId, payload) {
@@ -1028,6 +1043,7 @@
       m.createPane('zoneOutlinePane'); m.getPane('zoneOutlinePane').style.zIndex = 640;
       DashMapBasemap.addTo(m, 'light_all');
       if (window.DashMapTransit) DashMapTransit.attach(m);
+      if (window.DashMapArtm) DashMapArtm.attach(m);
       m.fitBounds([[45.38, -74.0], [45.68, -73.35]], { animate: false });
       return { ...spec, map: m, zoneLayer: null, zoneLabelLayer: null, zoneOutlineLayer: null, heatLayer: null, boundaryLayer: null, zonesBoundaryLayer: null, payload: { zones: [], geojson: null } };
     }
@@ -1060,6 +1076,7 @@
     }
 
     function applyCmmBoundaryToView(key) {
+      return;
       const v = mapViews[key];
       if (!v || !v.map || !cmmZonesBoundaryGeojson) return;
       if (v.zonesBoundaryLayer) { v.map.removeLayer(v.zonesBoundaryLayer); v.zonesBoundaryLayer = null; }
@@ -1292,13 +1309,16 @@
       if (!Number.isFinite(Number(n))) return '—';
       return window.DashZoneUi ? DashZoneUi.formatTrips(n) : String(Math.round(Number(n) || 0));
     }
-    function applyDualZonePayload(raw) {
-      MAP_SPECS.forEach(s => ensureMapViewData(s.key));
-      mapViews.dest.payload = parseZoneMapResponse(raw.dest || raw);
-      mapViews.rules.payload = parseZoneMapResponse(raw.rules || raw);
-      refreshActiveMapView();
+    function rollArtmPayload(parsed) {
+      return (window.DashMapArtm && DashMapArtm.rollupPayload)
+        ? DashMapArtm.rollupPayload(parsed)
+        : parsed;
     }
-
+    function tractIdsForApi(ids) {
+      return (window.DashMapArtm && DashMapArtm.expandToTracts)
+        ? DashMapArtm.expandToTracts(ids)
+        : ids;
+    }
     function refreshActiveMapView() {
       const key = activeViewKey();
       ensureMapView(key);
@@ -1306,19 +1326,104 @@
       if (!spec || !mapViews[spec.key] || !mapViews[spec.key].map) return;
       updateZoneEmissionScaleFor(spec.key);
       const payload = mapViews[spec.key].payload || { zones: [] };
+      const view = mapViews[spec.key];
+      const selKey = (selectedZoneBy || '') + '|' + selectedZoneIdList().join(',');
+      if (view.renderedPayload === payload && view.zoneLayer && view.renderedSelection === selKey) {
+        renderHeat(spec.key, payload.zones, false);
+        return;
+      }
       renderHeat(spec.key, payload.zones, false);
       renderZoneLayer(spec.key, payload);
+      view.renderedPayload = payload;
+      view.renderedSelection = selKey;
     }
 
+    function captureEmissionCensus() {
+      MAP_SPECS.forEach(s => {
+        const full = fullZonePayloads[s.key];
+        const zones = (full && full.zones)
+          || (mapViews[s.key] && mapViews[s.key].payload && mapViews[s.key].payload.zones)
+          || [];
+        emissionCensus[s.key] = zones;
+      });
+    }
+    function currentEmissionRange() {
+      if (activePresetId === '__custom') {
+        const minKg = Number(document.getElementById('customMinKg').value || 0) * 1000;
+        const maxRaw = document.getElementById('customMaxKg').value;
+        const maxKg = maxRaw === '' ? null : Number(maxRaw) * 1000;
+        return { minKg, maxKg };
+      }
+      const preset = RANGE_PRESETS.find(p => p.id === activePresetId) || RANGE_PRESETS[0];
+      let maxKg = preset.maxKg;
+      if (activePresetId === 'all') maxKg = null;
+      else if (preset.maxKg == null && preset.minKg > 0) maxKg = null;
+      return { minKg: preset.minKg, maxKg };
+    }
+    function ensureFullZoneMaps() {
+      if (fullZonePayloads.rules && fullZonePayloads.dest) return Promise.resolve(fullZonePayloads);
+      if (fullZoneLoad) return fullZoneLoad;
+      fullZoneLoad = (async () => {
+        if (window.DashMapArtm && DashMapArtm.ready) {
+          try { await DashMapArtm.ready(); } catch (_) { /* keep census-tract polygons */ }
+        }
+        const raw = await loadDualZoneMaps(0, null);
+        MAP_SPECS.forEach(s => ensureMapViewData(s.key));
+        fullZonePayloads.dest = rollArtmPayload(parseZoneMapResponse(raw.dest || raw));
+        fullZonePayloads.rules = rollArtmPayload(parseZoneMapResponse(raw.rules || raw));
+        captureEmissionCensus();
+        return fullZonePayloads;
+      })().catch(err => {
+        fullZoneLoad = null;
+        throw err;
+      });
+      return fullZoneLoad;
+    }
+    function applyRangeToLoadedMaps(minKg, maxKg) {
+      let changed = false;
+      MAP_SPECS.forEach(s => {
+        const src = fullZonePayloads[s.key];
+        if (!src) return;
+        ensureMapViewData(s.key);
+        const next = (window.DashZoneUi && DashZoneUi.filterZoneMapPayload)
+          ? DashZoneUi.filterZoneMapPayload(src, minKg, maxKg)
+          : src;
+        if (mapViews[s.key].payload !== next) {
+          mapViews[s.key].payload = next;
+          changed = true;
+        }
+      });
+      const key = activeViewKey();
+      const view = mapViews[key];
+      if (changed || (view && view.map && !view.zoneLayer)) refreshActiveMapView();
+    }
+    function visiblePresets() {
+      const zones = emissionCensus[activeViewKey()];
+      if (zones == null || !window.DashZoneUi || !DashZoneUi.visibleRangePresets) return RANGE_PRESETS;
+      return DashZoneUi.visibleRangePresets(RANGE_PRESETS, zones);
+    }
+    function ensureActivePresetVisible() {
+      if (activePresetId === 'all' || activePresetId === '__custom') return false;
+      if (emissionCensus[activeViewKey()] == null) return false;
+      if (visiblePresets().some(p => p.id === activePresetId)) return false;
+      activePresetId = 'all';
+      const minEl = document.getElementById('customMinKg');
+      const maxEl = document.getElementById('customMaxKg');
+      if (minEl) minEl.value = '0';
+      if (maxEl) maxEl.value = '';
+      return true;
+    }
     function renderPresetChips() {
       const host = document.getElementById('presetChips');
+      if (!host) return;
       host.innerHTML = '';
-      RANGE_PRESETS.forEach(p => {
+      visiblePresets().forEach(p => {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'chip' + (p.id === activePresetId ? ' active' : '');
         b.textContent = p.label;
         b.addEventListener('click', () => {
+          if (p.id === activePresetId) return;
           activePresetId = p.id;
           document.getElementById('customMinKg').value = p.minKg / 1000;
           document.getElementById('customMaxKg').value = p.maxKg == null ? '' : p.maxKg / 1000;
@@ -1329,21 +1434,12 @@
       });
     }
     async function refreshZones() {
-      let minKg;
-      let maxKg;
-      if (activePresetId === '__custom') {
-        minKg = Number(document.getElementById('customMinKg').value || 0) * 1000;
-        const maxRaw = document.getElementById('customMaxKg').value;
-        maxKg = maxRaw === '' ? null : Number(maxRaw) * 1000;
-      } else {
-        const preset = RANGE_PRESETS.find(p => p.id === activePresetId) || RANGE_PRESETS[0];
-        minKg = preset.minKg;
-        maxKg = preset.maxKg;
-        if (activePresetId === 'all') maxKg = null;
-        else if (preset.maxKg == null && preset.minKg > 0) maxKg = null;
-      }
-      const raw = await loadDualZoneMaps(minKg, maxKg);
-      applyDualZonePayload(raw);
+      const token = ++rangeApplyToken;
+      const range = currentEmissionRange();
+      await ensureFullZoneMaps();
+      if (token !== rangeApplyToken) return;
+      applyRangeToLoadedMaps(range.minKg, range.maxKg);
+      renderPresetChips();
     }
 
     function setKpiLoading(loading) {
@@ -1422,10 +1518,11 @@
           : (ids.length > 1 ? ids.length + ' zones' : zoneCt(ids[0], findZoneRow(ids[0], payload)));
       }
       if (IS_EMBED && window.parent !== window) {
+        const tractIds = tractIdsForApi(ids);
         window.parent.postMessage({
           type: 'dash-zone-select',
-          geo_id: ids[0] || '',
-          geo_ids: ids,
+          geo_id: tractIds[0] || '',
+          geo_ids: tractIds,
           zone_by: zoneBy || 'rules',
           clear: !ids.length,
           stats,
@@ -1464,9 +1561,10 @@
       applyKpiBlock(zb, instantStats);
       applySidebarCharts(null, instantStats, zoneLabel);
       try {
+        const tractIds = tractIdsForApi(ids);
         const data = await fetchJson(
-          '/api/od/zone_sidebar?geo_id=' + encodeURIComponent(ids[0]) +
-          '&geo_ids=' + encodeURIComponent(ids.join(',')) + '&zone_by=' + zb
+          '/api/od/zone_sidebar?geo_id=' + encodeURIComponent(tractIds[0] || '') +
+          '&geo_ids=' + encodeURIComponent(tractIds.join(',')) + '&zone_by=' + zb
         );
         if (data && data.stats) {
           applyKpiBlock(zb, data.stats);
@@ -1478,7 +1576,7 @@
         applySidebarCharts(
           data && data.by_category,
           (data && data.stats) || instantStats,
-          (data && data.zone_label) || zoneLabel
+          zoneLabel || (data && data.zone_label)
         );
       } catch (e) {
         console.warn('zone sidebar:', e);
@@ -1519,8 +1617,7 @@
           applyDualKpiStats(boot);
         }
         renderPresetChips();
-        const hint = document.getElementById('liveHint');
-        if (hint) hint.textContent = activeViewKey() === 'dest' ? 'Destination zone map' : 'Rules-based zone map';
+        setMapHint(activeViewKey());
         if (window.DashNav) {
           DashNav.initAttributionTabs({
             mapViews: mapViews,
@@ -1530,11 +1627,22 @@
               ensureMapView(key);
             },
             onSwitch: function (key) {
-              ensureMapView(key || activeViewKey());
+              const viewKey = key || activeViewKey();
+              const alreadyDrawn = !!(mapViews[viewKey] && mapViews[viewKey].zoneLayer);
+              ensureMapView(viewKey);
+              const resetRange = ensureActivePresetVisible();
+              renderPresetChips();
+              const finish = function () {
+                if (!alreadyDrawn) fitMapView(viewKey);
+                else if (mapViews[viewKey] && mapViews[viewKey].map) mapViews[viewKey].map.invalidateSize();
+                setMapHint(viewKey);
+              };
+              if (resetRange) {
+                refreshZones().then(finish);
+                return;
+              }
               refreshActiveMapView();
-              fitMapView(key || activeViewKey());
-              const h = document.getElementById('liveHint');
-              if (h) h.textContent = activeViewKey() === 'dest' ? 'Destination zone map' : 'Rules-based zone map';
+              finish();
             },
           });
         }
@@ -1543,14 +1651,9 @@
           const ids = selectedZoneIdList();
           if (ids.length) navigateToOdFlows(ids.join(','), selectedZoneBy);
         });
-        document.getElementById('applyCustomRange').addEventListener('click', async () => {
+        document.getElementById('applyCustomRange').addEventListener('click', () => {
           activePresetId = '__custom';
-          const minKg = Number(document.getElementById('customMinKg').value || 0) * 1000;
-          const maxRaw = document.getElementById('customMaxKg').value;
-          const maxKg = maxRaw === '' ? null : Number(maxRaw) * 1000;
-          const raw = await loadDualZoneMaps(minKg, maxKg);
-          applyDualZonePayload(raw);
-          document.querySelectorAll('#presetChips .chip').forEach(c => c.classList.remove('active'));
+          refreshZones();
         });
 
         const zoneErr = await zonesPromise;

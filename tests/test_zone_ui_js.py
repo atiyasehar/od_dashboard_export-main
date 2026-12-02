@@ -31,6 +31,20 @@ const out = {
   multi: U.clickIsMultiToggle({ ctrlKey: true }),
   singleClick: U.clickIsMultiToggle({}),
   label: U.selectionLabel(['a', 'b']),
+  zoneFromName: U.zoneLabel('71', { zone_name: 'Montréal : Mercier (Sud)', zone_label: 'Mercier - 71' }),
+  zoneFromPreset: U.zoneLabel('71', { zone_label: 'Montréal : Mercier (Sud) – 71' }),
+  zoneSaintLaurent: U.zoneLabel('1', { zone_name: 'Montréal : Saint-Laurent (Bois-Franc, parc Industriel)' }),
+  zoneList: U.zoneLabel('2', { zone_name: 'Pointe-Calumet; Saint-Joseph-du-Lac; Oka, Sainte-Marthe-sur-le-lac; Saint-Placide' }),
+  searchBare: (function () {
+    U.setZoneCodeMap({ '71': '4620001.00', '1': '7100.00' });
+    U.setZoneNameMap({ '71': 'Montréal : Mercier (Sud)' });
+    return {
+      bare: U.resolveGeoIdQuery('71'),
+      named: U.resolveGeoIdQuery('Mercier - 71'),
+      code: U.resolveGeoIdQuery('4620001.00'),
+      sector: U.resolveGeoIdQuery('4089'),
+    };
+  })(),
   agg: U.aggregateZoneStats([
     { trips: 10, total_emissions_g: 100, total_distance_km: 2 },
     { trips: 5, total_emissions_g: 50, total_distance_km: 1 },
@@ -55,6 +69,42 @@ const flows = U.mergeIncomingPayloads(['A', 'B'], [
 ]);
 out.flowOrigs = (flows.flows || []).map((f) => f.orig_geo_id);
 out.flowXTrips = (flows.flows || []).find((f) => f.orig_geo_id === 'X').trips;
+const PRESETS = [
+  { id: 'all', label: 'All', minKg: 0, maxKg: null },
+  { id: 'low', label: '0 – 25 t', minKg: 0, maxKg: 25000 },
+  { id: 'mid', label: '25 – 100 t', minKg: 25000, maxKg: 100000 },
+  { id: 'high', label: '100 – 500 t', minKg: 100000, maxKg: 500000 },
+  { id: 'vh', label: '≥ 500 t', minKg: 500000, maxKg: null },
+];
+function binIds(zones) {
+  return U.visibleRangePresets(PRESETS, zones).map((p) => p.id);
+}
+out.binsUnknown = binIds(null);
+out.binsLowMid = binIds([
+  { total_emissions_g: 10e6 },
+  { total_emissions_g: 40e6 },
+]);
+out.binsHigh = binIds([{ total_emissions_g: 200e6 }]);
+out.binsEmpty = binIds([]);
+out.binsExact25 = binIds([{ total_emissions_g: 25e6 }]);
+const sampleMap = {
+  zones: [
+    { geo_id: 'a', total_emissions_g: 10e6 },
+    { geo_id: 'b', total_emissions_g: 200e6 },
+  ],
+  geojson: {
+    type: 'FeatureCollection',
+    features: [
+      { type: 'Feature', properties: { geo_id: 'a', total_emissions_g: 10e6 }, geometry: null },
+      { type: 'Feature', properties: { geo_id: 'b', total_emissions_g: 200e6 }, geometry: null },
+    ],
+  },
+};
+const same = U.filterZoneMapPayload(sampleMap, 0, null);
+const low = U.filterZoneMapPayload(sampleMap, 0, 25000);
+out.rangeFullSame = same === sampleMap;
+out.rangeLowIds = (low.zones || []).map((z) => z.geo_id);
+out.rangeLowFeatures = (low.geojson.features || []).map((f) => f.properties.geo_id);
 process.stdout.write(JSON.stringify(out));
 """
 
@@ -86,6 +136,14 @@ def test_click_and_label(zone_ui):
     assert zone_ui["multi"] is True
     assert zone_ui["singleClick"] is False
     assert zone_ui["label"] == "2 zones"
+    assert zone_ui["zoneFromName"] == "Mercier (Sud)"
+    assert zone_ui["zoneFromPreset"] == "Mercier (Sud)"
+    assert zone_ui["zoneSaintLaurent"] == "Saint-Laurent (Bois-Franc)"
+    assert zone_ui["zoneList"] == "Pointe-Calumet"
+    assert zone_ui["searchBare"]["bare"] == "71"
+    assert zone_ui["searchBare"]["named"] == "71"
+    assert zone_ui["searchBare"]["code"] == "71"
+    assert zone_ui["searchBare"]["sector"] == "4089"
 
 
 def test_aggregate_and_categories(zone_ui):
@@ -100,3 +158,14 @@ def test_aggregate_and_categories(zone_ui):
 def test_merge_incoming_drops_intra(zone_ui):
     assert zone_ui["flowOrigs"] == ["X"]
     assert zone_ui["flowXTrips"] == 5
+
+
+def test_unused_emission_range_labels_hidden(zone_ui):
+    assert zone_ui["binsUnknown"] == ["all", "low", "mid", "high", "vh"]
+    assert zone_ui["binsLowMid"] == ["all", "low", "mid"]
+    assert zone_ui["binsHigh"] == ["all", "high"]
+    assert zone_ui["binsEmpty"] == ["all"]
+    assert zone_ui["binsExact25"] == ["all", "low", "mid"]
+    assert zone_ui["rangeFullSame"] is True
+    assert zone_ui["rangeLowIds"] == ["a"]
+    assert zone_ui["rangeLowFeatures"] == ["a"]

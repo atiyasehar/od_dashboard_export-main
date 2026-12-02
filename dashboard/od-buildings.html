@@ -15,11 +15,12 @@
   <link rel="stylesheet" href="assets/dashboard-shell.css?v=10" />
   <link rel="stylesheet" href="assets/dashboard-embed.css?v=10" />
   <script src="assets/dashboard-embed.js?v=1"></script>
-  <script src="assets/dashboard-zone-ui.js?v=22"></script>
+  <script src="assets/dashboard-zone-ui.js?v=27"></script>
   <script src="assets/loading-overlay.js?v=11"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="assets/dashboard-map-basemap.js?v=14"></script>
   <script src="assets/dashboard-map-transit.js?v=5"></script>
+  <script src="assets/dashboard-map-artm.js?v=4"></script>
   <script src="https://cdn.jsdelivr.net/npm/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
@@ -396,6 +397,7 @@
     .zone-drill-selected path {
       pointer-events: none;
     }
+    path.zone-boundary-highlight,
     .zone-boundary-highlight path,
     .zone-selected path {
       stroke-linejoin: round;
@@ -547,6 +549,12 @@
             </div>
           </div>
         </div>
+        <div class="flow-panel" id="zoneInfoPanel">
+          <button type="button" class="close-x" id="closeZoneInfoPanel" aria-label="Close">&times;</button>
+          <h4 id="zoneInfoTitle">Zone</h4>
+          <div class="sub" id="zoneInfoSub"></div>
+          <dl class="building-kv" id="zoneInfoBody"></dl>
+        </div>
         <div class="flow-panel" id="buildingPanel">
           <button type="button" class="close-x" id="closeBuildingPanel" aria-label="Close">&times;</button>
           <h4 id="buildingPanelTitle">Building</h4>
@@ -615,6 +623,14 @@
     let selectedGeoIds = [];
     let incomingOriginGeoIds = new Set();
     let activePresetId = 'all';
+    /** Full unfiltered zone lists, keyed by attribution, so empty range chips stay hidden after a filter. */
+    let emissionCensus = { rules: null, dest: null };
+    /** One unfiltered zone fetch. Range chips and custom bounds filter this in memory. */
+    let fullZonePayloads = { rules: null, dest: null };
+    let fullZoneLoad = null;
+    /** Unfiltered buildings for the current zone selection, filtered locally when the range changes. */
+    let fullBuildingCache = null;
+    let buildingScaleLoaded = { rules: false, dest: false };
     /** Min/max emissions (g) for colour scale; zones and buildings use separate scales. */
     let zoneEmissionScale = { minG: 0, maxG: 1 };
     let buildingEmissionScale = { minG: 0, maxG: 1 };
@@ -623,6 +639,8 @@
     let bootCacheBuildings = null;
     let buildingZoneLoadToken = 0;
     let selectedBuildingId = null;
+    let buildingDetailToken = 0;
+    let zoneInfoDismissed = false;
     let selectedBuildingMapKey = null;
     let selectedFootprintPart = null;
 
@@ -641,10 +659,15 @@
       selectedGeoId = selectedGeoIds[0] || null;
     }
     function selectedZonesQueryValue() {
-      return selectedGeoIdList().join(',');
+      const ids = selectedGeoIdList();
+      const tracts = (window.DashMapArtm && DashMapArtm.expandToTracts)
+        ? DashMapArtm.expandToTracts(ids)
+        : ids;
+      return tracts.join(',');
     }
 
     function clearBuildingSelection() {
+      buildingDetailToken++;
       selectedBuildingId = null;
       selectedBuildingMapKey = null;
       selectedFootprintPart = null;
@@ -653,7 +676,51 @@
       });
       const panel = document.getElementById('buildingPanel');
       if (panel) panel.classList.remove('open');
+      if (selectedGeoId && !zoneInfoDismissed) {
+        const zonePanel = document.getElementById('zoneInfoPanel');
+        if (zonePanel) zonePanel.classList.add('open');
+      }
       syncZoneLayersAfterBuildingSelection();
+    }
+
+    function hideZoneInfoPanel() {
+      zoneInfoDismissed = true;
+      const panel = document.getElementById('zoneInfoPanel');
+      if (panel) panel.classList.remove('open');
+    }
+    const closeZoneInfoPanelBtn = document.getElementById('closeZoneInfoPanel');
+    if (closeZoneInfoPanelBtn) closeZoneInfoPanelBtn.addEventListener('click', hideZoneInfoPanel);
+
+    function showZoneInfoPanel() {
+      const panel = document.getElementById('zoneInfoPanel');
+      const title = document.getElementById('zoneInfoTitle');
+      const sub = document.getElementById('zoneInfoSub');
+      const body = document.getElementById('zoneInfoBody');
+      const ids = selectedGeoIdList();
+      if (!panel || !title || !sub || !body || !ids.length) return;
+      zoneInfoDismissed = false;
+      const zb = activeBuildingBy();
+      const rows = ids.map((gid) => zoneStatsFromRow(findZoneRowForBuilding(gid, zb) || {}, gid));
+      const agg = (window.DashZoneUi && DashZoneUi.aggregateZoneStats)
+        ? DashZoneUi.aggregateZoneStats(rows)
+        : (rows[0] || {});
+      const label = (window.DashZoneUi && DashZoneUi.selectionLabel)
+        ? DashZoneUi.selectionLabel(ids, (gid) => zoneCt(gid, findZoneRowForBuilding(gid, zb)))
+        : (ids.length > 1 ? ids.length + ' zones' : zoneCt(ids[0], rows[0]));
+      title.textContent = label || 'Zone';
+      sub.textContent = (zb === 'dest' ? 'Destination zone' : 'Rules-based zone')
+        + (ids.length > 1 ? ' · combined' : '')
+        + ' · click a building for details';
+      const kg = formatKgCo2e(agg.total_emissions_g);
+      const trips = formatTripsNum(agg.trips_weighted || agg.trips);
+      const km = agg.total_distance_km != null ? formatNum(agg.total_distance_km) + ' km' : '—';
+      body.innerHTML =
+        '<dt>CO₂</dt><dd>' + kg + ' kg CO₂e</dd>' +
+        '<dt>Car trips</dt><dd>' + trips + '</dd>' +
+        '<dt>Distance</dt><dd>' + km + '</dd>';
+      const buildingOpen = document.getElementById('buildingPanel')
+        && document.getElementById('buildingPanel').classList.contains('open');
+      panel.classList.toggle('open', !buildingOpen);
     }
 
     function disposeBuildingHighlightLayer(viewKey) {
@@ -1166,6 +1233,7 @@
 
     async function selectBuildingMarker(building, viewKey) {
       if (!building || !building.building_id) return;
+      const token = ++buildingDetailToken;
       building = normalizeBuildingMetrics(building);
       if (building.trips_weighted == null && building.trips_display != null) {
         building.trips_weighted = building.trips_display;
@@ -1178,6 +1246,8 @@
       });
       const v0 = mapViews[viewKey];
       if (v0 && v0.map) closeMapTooltips(v0.map);
+      const zonePanel = document.getElementById('zoneInfoPanel');
+      if (zonePanel) zonePanel.classList.remove('open');
       showBuildingPanel(null, viewKey, building);
       const spec = MAP_SPECS.find(s => s.key === viewKey);
       const by = (spec && spec.buildingBy) || 'rules';
@@ -1209,6 +1279,7 @@
         } else if (detail) {
           detail.building = normalizeBuildingMetrics(building);
         }
+        if (token !== buildingDetailToken) return;
         showBuildingPanel(detail, viewKey, building);
         renderBuildingHighlight(
           viewKey,
@@ -1219,6 +1290,7 @@
         syncZoneLayersAfterBuildingSelection();
       } catch (err) {
         console.error('building select:', err);
+        if (token !== buildingDetailToken) return;
         if (footprint) {
           renderBuildingHighlight(viewKey, footprint, building);
           renderBuildingLayer(viewKey, mapViews[viewKey].payload);
@@ -1313,6 +1385,7 @@
       buildingZoneLoadToken++;
       setSelectedGeoIds(next);
       clearBuildingSelection();
+      showZoneInfoPanel();
       notifyParentZoneSelection(selectedZonesQueryValue(), activeBuildingBy(), false);
       MAP_SPECS.filter(s => s.mapType === 'building').forEach(spec => {
         ensureMapViewData(spec.key);
@@ -1321,7 +1394,7 @@
       });
       updateBuildingPageHint();
       renderBuildingZoneChips();
-      renderAllMapLayers();
+      renderAllBuildingMaps(false);
       const token = buildingZoneLoadToken;
       const countEl = document.getElementById('bldgMapCount');
       if (countEl) countEl.textContent = (next.length > 1 ? next.length + ' zones' : ('zone ' + zid)) + ': loading…';
@@ -1329,8 +1402,7 @@
         await loadBuildingsForSelectedZone();
         if (token !== buildingZoneLoadToken) return;
         await refreshLegendScales();
-        renderAllMapLayers();
-        refitActiveBuildingMap();
+        renderAllBuildingMaps(false);
       } catch (err) {
         console.error('building zone load:', err);
       } finally {
@@ -1352,6 +1424,7 @@
       buildingZoneLoadToken++;
       setSelectedGeoIds([]);
       clearBuildingSelection();
+      hideZoneInfoPanel();
       notifyParentZoneSelection('', activeBuildingBy(), true);
       MAP_SPECS.filter(s => s.mapType === 'building').forEach(spec => {
         ensureMapViewData(spec.key);
@@ -1367,25 +1440,32 @@
 
     async function loadBuildingsForSelectedZone() {
       if (!selectedGeoId) return;
+      const token = buildingZoneLoadToken;
       ensureMapViewData('bldgRules');
       ensureMapViewData('bldgDest');
       const { minKg, maxKg } = getActiveEmissionRange();
-      const [rulesRes, destRes] = await Promise.allSettled([
-        loadBuildings(minKg, maxKg, 'rules', selectedZonesQueryValue()),
-        loadBuildings(minKg, maxKg, 'dest', selectedZonesQueryValue()),
-      ]);
-      if (rulesRes.status === 'fulfilled') {
-        mapViews.bldgRules.payload = parseBuildingMapResponse(rulesRes.value);
-      } else {
-        console.error('rules building_map:', rulesRes.reason);
-        mapViews.bldgRules.payload = { buildings: [], truncated: false };
+      const key = selectedZonesQueryValue();
+      if (!fullBuildingCache || fullBuildingCache.key !== key) {
+        const [rulesRes, destRes] = await Promise.allSettled([
+          loadBuildings(0, null, 'rules', key),
+          loadBuildings(0, null, 'dest', key),
+        ]);
+        if (token !== buildingZoneLoadToken) return;
+        fullBuildingCache = {
+          key,
+          rules: rulesRes.status === 'fulfilled'
+            ? parseBuildingMapResponse(rulesRes.value)
+            : { buildings: [], truncated: false },
+          dest: destRes.status === 'fulfilled'
+            ? parseBuildingMapResponse(destRes.value)
+            : { buildings: [], truncated: false },
+        };
+        if (rulesRes.status !== 'fulfilled') console.error('rules building_map:', rulesRes.reason);
+        if (destRes.status !== 'fulfilled') console.warn('dest building_map:', destRes.reason);
       }
-      if (destRes.status === 'fulfilled') {
-        mapViews.bldgDest.payload = parseBuildingMapResponse(destRes.value);
-      } else {
-        console.warn('dest building_map:', destRes.reason);
-        mapViews.bldgDest.payload = { buildings: [], truncated: false };
-      }
+      if (token !== buildingZoneLoadToken) return;
+      mapViews.bldgRules.payload = filterBuildingPayload(fullBuildingCache.rules, minKg, maxKg);
+      mapViews.bldgDest.payload = filterBuildingPayload(fullBuildingCache.dest, minKg, maxKg);
     }
 
     async function fetchJson(path) {
@@ -1652,13 +1732,16 @@
 
     async function loadBuildingEmissionScale(buildingBy) {
       const by = (buildingBy || activeBuildingBy()).trim().toLowerCase();
+      if (buildingScaleLoaded[by]) return globalBuildingEmissionScale.maxG > 0;
       const fromBoot = buildingScaleFromBoot(by);
       if (fromBoot) applyBuildingScaleBounds(fromBoot);
       try {
         const raw = await fetchJson('/api/od/building_emission_scale?building_by=' + encodeURIComponent(by));
         applyBuildingScaleBounds(raw);
+        buildingScaleLoaded[by] = true;
       } catch (err) {
         if (!fromBoot) console.warn('building emission scale:', err);
+        else buildingScaleLoaded[by] = true;
       }
       if (IS_BUILDING_PAGE && globalBuildingEmissionScale.maxG > 0) updateEmissionScales();
       return globalBuildingEmissionScale.maxG > 0;
@@ -2452,10 +2535,17 @@
             }
           }
         }
-        if (!selectedGeoId && cmmZonesBoundaryGeojson) {
-          const bl = L.geoJSON(cmmZonesBoundaryGeojson).getBounds();
-          if (bl && bl.isValid && bl.isValid()) {
-            map.fitBounds(bl.pad(0.05), { maxZoom: 11, animate: false });
+        if (!selectedGeoId) {
+          let bounds = null;
+          const gj = v.zonePayload && v.zonePayload.geojson;
+          if (gj && gj.features && gj.features.length) {
+            try { bounds = L.geoJSON(gj).getBounds(); } catch (_) { bounds = null; }
+          }
+          if ((!bounds || !bounds.isValid || !bounds.isValid()) && cmmZonesBoundaryGeojson) {
+            try { bounds = L.geoJSON(cmmZonesBoundaryGeojson).getBounds(); } catch (_) { bounds = null; }
+          }
+          if (bounds && bounds.isValid && bounds.isValid()) {
+            map.fitBounds(bounds.pad(0.05), { maxZoom: 11, animate: true });
           }
         }
       } catch (_) { /* empty */ }
@@ -2470,10 +2560,7 @@
         if (!mapViews[key] || !mapViews[key].map) return;
         const vv = mapViews[key];
         vv.map.invalidateSize(true);
-        if (selectedGeoId && vv.payload && vv.payload.footprintFc) {
-          renderBuildingLayer(key, vv.payload);
-        }
-        fitMapViewToContent(key);
+        if (!selectedGeoId) fitMapViewToContent(key);
       }, 120);
     }
 
@@ -2506,6 +2593,7 @@
           if (zp) zp.style.zIndex = String(zonePaneZ);
           renderZoneLayer(spec.key, v.zonePayload);
           renderBuildingLayer(spec.key, v.payload);
+          v.renderedZonePayload = v.zonePayload;
         });
         if (refit !== false) {
           fitMapViewToContent(activeKey);
@@ -2522,11 +2610,13 @@
           if (zp) zp.style.zIndex = '430';
         }
         renderZoneLayer(activeKey, mapViews[activeKey].zonePayload);
+        if (mapViews[activeKey]) mapViews[activeKey].renderedZonePayload = mapViews[activeKey].zonePayload;
         disposeBuildingPointLayer(activeKey);
         disposeBuildingFootprintLayer(activeKey);
         if (v && v.heatLayer && v.map && v.map.hasLayer(v.heatLayer)) {
           v.map.removeLayer(v.heatLayer);
         }
+        if (refit !== false) fitMapViewToContent(activeKey);
       }
       updateBuildingPanelCounts();
     }
@@ -3087,6 +3177,7 @@
         updateWhenZooming: false,
       });
       if (window.DashMapTransit) DashMapTransit.attach(m);
+      if (window.DashMapArtm) DashMapArtm.attach(m);
       m.fitBounds([[45.38, -74.0], [45.68, -73.35]], { animate: false });
       return {
         ...spec,
@@ -3124,6 +3215,7 @@
     }
 
     function applyCmmBoundaryToView(viewKey) {
+      return;
       const v = mapViews[viewKey];
       if (!v || !v.map || !cmmZonesBoundaryGeojson) return;
       if (v.zonesBoundaryLayer) {
@@ -3286,15 +3378,107 @@
       return fetchJson('/api/od/building_map?' + buildBuildingQuery(minKg, maxKg, buildingBy, zoneGeoId));
     }
 
+    function censusZonesFor(by) {
+      const buildingKey = by === 'dest' ? 'bldgDest' : 'bldgRules';
+      const building = mapViews[buildingKey] && mapViews[buildingKey].zonePayload;
+      if (building && building.zones) return building.zones;
+      const zone = mapViews[by] && mapViews[by].payload;
+      return (zone && zone.zones) ? zone.zones : [];
+    }
+    function captureEmissionCensus() {
+      emissionCensus.rules = (fullZonePayloads.rules && fullZonePayloads.rules.zones) || censusZonesFor('rules');
+      emissionCensus.dest = (fullZonePayloads.dest && fullZonePayloads.dest.zones) || censusZonesFor('dest');
+    }
+    function ensureFullZoneMaps() {
+      if (fullZonePayloads.rules && fullZonePayloads.dest) return Promise.resolve(fullZonePayloads);
+      if (fullZoneLoad) return fullZoneLoad;
+      fullZoneLoad = (async () => {
+        const [rawRules, rawDest] = await Promise.all([
+          loadZones(0, null, 'rules'),
+          loadZones(0, null, 'dest'),
+        ]);
+        if (window.DashMapArtm && DashMapArtm.ready) {
+          try { await DashMapArtm.ready(); } catch (_) { /* keep census-tract polygons */ }
+        }
+        const roll = (parsed) => (window.DashMapArtm && DashMapArtm.rollupPayload)
+          ? DashMapArtm.rollupPayload(parsed)
+          : parsed;
+        fullZonePayloads.rules = roll(parseZoneMapResponse(rawRules));
+        fullZonePayloads.dest = roll(parseZoneMapResponse(rawDest));
+        applyBuildingScaleFromZoneResponse(activeBuildingBy() === 'dest' ? rawDest : rawRules);
+        captureEmissionCensus();
+        return fullZonePayloads;
+      })().catch(err => {
+        fullZoneLoad = null;
+        throw err;
+      });
+      return fullZoneLoad;
+    }
+    function applyDisplayedZoneRange(minKg, maxKg) {
+      const filter = (payload) => (window.DashZoneUi && DashZoneUi.filterZoneMapPayload)
+        ? DashZoneUi.filterZoneMapPayload(payload, minKg, maxKg)
+        : payload;
+      if (IS_BUILDING_PAGE) {
+        ensureMapViewData('bldgRules');
+        ensureMapViewData('bldgDest');
+        mapViews.bldgRules.zonePayload = filter(fullZonePayloads.rules);
+        mapViews.bldgDest.zonePayload = filter(fullZonePayloads.dest);
+      } else if (mapViews.rules && mapViews.dest) {
+        mapViews.rules.payload = filter(fullZonePayloads.rules);
+        mapViews.dest.payload = filter(fullZonePayloads.dest);
+      }
+    }
+    function filterBuildingPayload(payload, minKg, maxKg) {
+      if (!payload || !window.DashZoneUi || !DashZoneUi.filterZonesByEmissionRange) return payload;
+      if (DashZoneUi.emissionRangeIsFull && DashZoneUi.emissionRangeIsFull(minKg, maxKg)) return payload;
+      const buildings = DashZoneUi.filterZonesByEmissionRange(payload.buildings || [], minKg, maxKg);
+      let footprintFc = payload.footprintFc;
+      if (footprintFc && footprintFc.features) {
+        const ids = {};
+        buildings.forEach(b => { if (b && b.building_id != null) ids[String(b.building_id)] = true; });
+        const preset = { id: 'range', minKg: Number(minKg) || 0, maxKg: maxKg == null ? null : Number(maxKg) };
+        footprintFc = {
+          type: 'FeatureCollection',
+          features: footprintFc.features.filter(f => {
+            const p = (f && f.properties) || {};
+            if (p.building_id != null && ids[String(p.building_id)]) return true;
+            if (p.in_inventory) return false;
+            return DashZoneUi.presetMatchesEmissionG(preset, DashZoneUi.zoneEmissionGrams(p));
+          }),
+        };
+      }
+      return Object.assign({}, payload, { buildings, footprintFc });
+    }
+    function presetViewKey() {
+      return activeBuildingBy() === 'dest' ? 'dest' : 'rules';
+    }
+    function visiblePresets() {
+      const zones = emissionCensus[presetViewKey()];
+      if (zones == null || !window.DashZoneUi || !DashZoneUi.visibleRangePresets) return RANGE_PRESETS;
+      return DashZoneUi.visibleRangePresets(RANGE_PRESETS, zones);
+    }
+    function ensureActivePresetVisible() {
+      if (activePresetId === 'all' || activePresetId === '__custom') return false;
+      if (emissionCensus[presetViewKey()] == null) return false;
+      if (visiblePresets().some(p => p.id === activePresetId)) return false;
+      activePresetId = 'all';
+      const minEl = document.getElementById('customMinKg');
+      const maxEl = document.getElementById('customMaxKg');
+      if (minEl) minEl.value = '0';
+      if (maxEl) maxEl.value = '';
+      return true;
+    }
     function renderPresetChips() {
       const host = document.getElementById('presetChips');
+      if (!host) return;
       host.innerHTML = '';
-      RANGE_PRESETS.forEach(p => {
+      visiblePresets().forEach(p => {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'chip' + (p.id === activePresetId ? ' active' : '');
         b.textContent = p.label;
         b.addEventListener('click', () => {
+          if (p.id === activePresetId) return;
           activePresetId = p.id;
           document.getElementById('customMinKg').value = p.minKg / 1000;
           document.getElementById('customMaxKg').value = p.maxKg == null ? '' : p.maxKg / 1000;
@@ -3307,35 +3491,23 @@
 
     async function refreshAllMaps() {
       const { minKg, maxKg } = getActiveEmissionRange();
-      if (IS_ZONE_PAGE) {
-        const [rawRules, rawDest] = await Promise.all([
-          loadZones(minKg, maxKg, 'rules'),
-          loadZones(minKg, maxKg, 'dest'),
-        ]);
-        mapViews.rules.payload = parseZoneMapResponse(rawRules);
-        mapViews.dest.payload = parseZoneMapResponse(rawDest);
-      } else if (IS_BUILDING_PAGE) {
-        ensureMapViewData('bldgRules');
-        ensureMapViewData('bldgDest');
-        const [rawZoneRules, rawZoneDest] = await Promise.all([
-          loadZones(minKg, maxKg, 'rules'),
-          loadZones(minKg, maxKg, 'dest'),
-        ]);
-        mapViews.bldgRules.zonePayload = parseZoneMapResponse(rawZoneRules);
-        mapViews.bldgDest.zonePayload = parseZoneMapResponse(rawZoneDest);
-        const activeRaw = activeBuildingBy() === 'dest' ? rawZoneDest : rawZoneRules;
-        applyBuildingScaleFromZoneResponse(activeRaw);
+      await ensureFullZoneMaps();
+      applyDisplayedZoneRange(minKg, maxKg);
+      if (IS_BUILDING_PAGE) {
         if (selectedGeoId) {
           await loadBuildingsForSelectedZone();
         } else {
+          ensureMapViewData('bldgRules');
+          ensureMapViewData('bldgDest');
           mapViews.bldgRules.payload = { buildings: [], truncated: false };
           mapViews.bldgDest.payload = { buildings: [], truncated: false };
         }
       }
       await refreshLegendScales();
+      renderPresetChips();
       const heatOn = document.getElementById('heatToggle') && document.getElementById('heatToggle').checked;
       if (IS_BUILDING_PAGE) {
-        renderAllBuildingMaps(true);
+        renderAllBuildingMaps(false);
       } else {
         MAP_SPECS.forEach(spec => {
           const payload = mapViews[spec.key].payload;
@@ -3496,21 +3668,24 @@
       applyKpiStats(instantStats);
       applySidebarCharts(null, instantStats, instantStats.zone_label);
       try {
+        const tractIds = (window.DashMapArtm && DashMapArtm.expandToTracts)
+          ? DashMapArtm.expandToTracts(ids)
+          : ids;
         const data = await fetchJson(
-          '/api/od/zone_sidebar?geo_id=' + encodeURIComponent(ids[0]) +
-          '&geo_ids=' + encodeURIComponent(ids.join(',')) + '&zone_by=' + zb
+          '/api/od/zone_sidebar?geo_id=' + encodeURIComponent(tractIds[0] || '') +
+          '&geo_ids=' + encodeURIComponent(tractIds.join(',')) + '&zone_by=' + zb
         );
         if (data && data.stats) {
           applyKpiStats(Object.assign({}, data.stats, {
-            zone_label: data.zone_label || instantStats.zone_label,
+            zone_label: instantStats.zone_label || data.zone_label,
             kpi_scope: 'zone',
-            geo_ids: data.geo_ids || ids,
+            geo_ids: ids,
           }));
         }
         applySidebarCharts(
           data && data.by_category,
           (data && data.stats) || instantStats,
-          (data && data.zone_label) || instantStats.zone_label
+          instantStats.zone_label || (data && data.zone_label)
         );
       } catch (e) {
         console.warn('zone sidebar:', e);
@@ -3540,10 +3715,13 @@
         const zoneLabel = (window.DashZoneUi && DashZoneUi.selectionLabel)
           ? DashZoneUi.selectionLabel(ids, (gid) => zoneCt(gid, findZoneRowForBuilding(gid, zb)))
           : (ids.length > 1 ? ids.length + ' zones' : zoneCt(ids[0]));
+        const tractIds = (window.DashMapArtm && DashMapArtm.expandToTracts)
+          ? DashMapArtm.expandToTracts(ids)
+          : ids;
         window.parent.postMessage({
           type: 'dash-zone-select',
-          geo_id: ids[0],
-          geo_ids: ids,
+          geo_id: tractIds[0],
+          geo_ids: tractIds,
           zone_by: zb,
           clear: false,
           stats,
@@ -3598,14 +3776,8 @@
         invalidateAllMaps();
         window.setTimeout(function () {
           invalidateAllMaps();
-          if (IS_BUILDING_PAGE) {
-            renderAllBuildingMaps(true);
-            refitActiveBuildingMap();
-          }
+          if (IS_BUILDING_PAGE && !selectedGeoId) renderAllBuildingMaps(true);
         }, 120);
-        window.setTimeout(function () {
-          if (IS_BUILDING_PAGE) renderAllBuildingMaps(true);
-        }, 450);
       });
     }
 
@@ -3614,7 +3786,7 @@
       if (!IS_BUILDING_PAGE) return;
       clearTimeout(buildingMapResizeDebounce);
       buildingMapResizeDebounce = setTimeout(function () {
-        renderAllBuildingMaps(true);
+        renderAllBuildingMaps(false);
       }, 180);
     });
 
@@ -3721,17 +3893,28 @@
               ensureMapView(key);
             },
             onSwitch: function () {
-              loadBuildingEmissionScale(activeBuildingBy()).then(function () {
-                refreshLegendScales().then(function () {
-                  renderAllBuildingMaps(true);
-                  refitActiveBuildingMap();
-                  updateBuildingPageHint();
-                  refreshSelectedBuildingForActiveView();
-                  if (selectedGeoId) {
-                    notifyParentZoneSelection(selectedZonesQueryValue(), activeBuildingBy(), false);
-                  }
-                });
-              });
+              const resetRange = ensureActivePresetVisible();
+              renderPresetChips();
+              if (resetRange) {
+                refreshAllMaps();
+                return;
+              }
+              const key = activeBuildingViewKey();
+              const view = mapViews[key];
+              const needsDraw = !view || !view.zoneLayer || view.renderedZonePayload !== view.zonePayload;
+              const paint = function () {
+                updateEmissionScales();
+                if (needsDraw) renderAllBuildingMaps(false);
+                if (view && view.map) view.map.invalidateSize(true);
+                updateBuildingPageHint();
+                refreshSelectedBuildingForActiveView();
+                if (selectedGeoId) {
+                  notifyParentZoneSelection(selectedZonesQueryValue(), activeBuildingBy(), false);
+                }
+              };
+              const by = activeBuildingBy();
+              if (buildingScaleLoaded[by]) paint();
+              else loadBuildingEmissionScale(by).then(paint);
             },
           });
         }
@@ -3788,7 +3971,7 @@
 
         const zoneErr = await zonesPromise;
         await refreshLegendScales();
-        renderAllBuildingMaps(true);
+        renderAllBuildingMaps(!selectedGeoId);
         await waitForMapPaint();
         signalEmbedMapDataReady();
 

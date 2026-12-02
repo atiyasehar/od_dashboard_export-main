@@ -53,6 +53,37 @@ class TestTransitAssets:
         assert "dashboard-map-basemap.js" in html
 
 
+class TestArtmBoundaries:
+    def test_overlay_exports_toggle(self):
+        text = _read("dashboard/assets/dashboard-map-artm.js")
+        assert "DashMapArtm" in text
+        assert "ARTM boundaries" in text
+        assert "sp23_official.geojson" in text
+        assert "artmPane" in text
+        assert "rollupPayload" in text
+        assert "expandToTracts" in text
+        assert "rollupOriginFlows" in text
+
+    @pytest.mark.parametrize(
+        "page",
+        [
+            "dashboard/od.html",
+            "dashboard/od-buildings.html",
+            "dashboard/od-flows.html",
+        ],
+    )
+    def test_pages_attach_artm(self, page):
+        html = _read(page)
+        assert "dashboard-map-artm.js" in html
+        assert "DashMapArtm.attach" in html
+
+    def test_flows_sidebar_uses_member_tracts(self):
+        text = _read("dashboard/od-flows.html")
+        assert "expandToTracts(ids)" in text
+        assert "geo_ids: tractIds" in text
+        assert "DashMapArtm.rollupOriginFlows" in text
+
+
 class TestZoneUiAsset:
     def test_multi_select_helpers_exported(self):
         text = _read("dashboard/assets/dashboard-zone-ui.js")

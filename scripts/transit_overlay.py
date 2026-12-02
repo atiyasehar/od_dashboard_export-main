@@ -15,11 +15,16 @@ from urllib.error import URLError
 from urllib.request import Request, urlopen
 
 CACHE_TTL_SEC = 7 * 24 * 3600
+PARTIAL_TTL_SEC = 15 * 60
 USER_AGENT = "od-dashboard/1.0 (transit-overlay; local dashboard)"
 
 FEEDS: tuple[tuple[str, str], ...] = (
     ("stm", "https://www.stm.info/sites/default/files/gtfs/gtfs_stm.zip"),
-    ("exo", "https://exo.quebec/xdata/trains/google_transit.zip"),
+    # exo.quebec/xdata/trains/ now returns HTML, so that path cached no train lines.
+    (
+        "exo",
+        "https://exo.quebec/uploads/ressources-telechargeables/a-propos/donnees-ouvertes/trains/google_transit.zip",
+    ),
     ("rem", "https://gtfs.gpmmom.ca/gtfs/gtfs.zip"),
 )
 
@@ -38,17 +43,25 @@ def _zip_path(bundle_root: Path, feed_id: str) -> Path:
 
 
 def _geojson_path(bundle_root: Path, group: str) -> Path:
-    return _cache_dir(bundle_root) / f"transit_{group}_v2.json"
+    # v3 drops caches built while the exo train zip was an HTML page.
+    return _cache_dir(bundle_root) / f"transit_{group}_v3.json"
 
 
 def _fresh(path: Path) -> bool:
     return path.is_file() and (time.time() - path.stat().st_mtime) < CACHE_TTL_SEC
 
 
+def _require_zip_bytes(data: bytes, url: str) -> None:
+    if not zipfile.is_zipfile(io.BytesIO(data)):
+        raise ValueError(f"GTFS download was not a zip ({url})")
+
+
 def _download(url: str, dest: Path) -> None:
     req = Request(url, headers={"User-Agent": USER_AGENT})
     with urlopen(req, timeout=90) as resp:
-        dest.write_bytes(resp.read())
+        data = resp.read()
+    _require_zip_bytes(data, url)
+    dest.write_bytes(data)
 
 
 def _ensure_zip(bundle_root: Path, feed_id: str, url: str) -> Path:
@@ -349,7 +362,9 @@ def _read_bundle(path: Path) -> dict[str, Any] | None:
     }
 
 
-def _build_from_gtfs(bundle_root: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+def _build_from_gtfs(
+    bundle_root: Path,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[str]]:
     lines: list[dict[str, Any]] = []
     stops: list[dict[str, Any]] = []
     errors: list[str] = []
@@ -361,9 +376,11 @@ def _build_from_gtfs(bundle_root: Path) -> tuple[list[dict[str, Any]], list[dict
             stops.extend(stop_feats)
         except (URLError, TimeoutError, OSError, zipfile.BadZipFile, KeyError, ValueError) as exc:
             errors.append(f"{feed_id}: {exc}")
+    if errors:
+        print("Transit overlay: some feeds failed (" + "; ".join(errors) + ")", flush=True)
     if not lines:
         raise RuntimeError("No transit shapes loaded (" + "; ".join(errors) + ")")
-    return lines, stops
+    return lines, stops, errors
 
 
 def cache_is_warm(bundle_root: Path) -> bool:
@@ -434,17 +451,20 @@ def get_transit_network(
     with _lock:
         if not refresh:
             mem = _memory.get(group)
-            if mem and (time.time() - float(mem.get("_ts") or 0)) < CACHE_TTL_SEC:
-                return {k: v for k, v in mem.items() if k != "_ts"}
+            if mem:
+                ttl = float(mem.get("_ttl") or CACHE_TTL_SEC)
+                if (time.time() - float(mem.get("_ts") or 0)) < ttl:
+                    return {k: v for k, v in mem.items() if not str(k).startswith("_")}
             cached = _read_bundle(cache_file)
             if cached and int(cached.get("age_sec") or 0) < CACHE_TTL_SEC:
                 cached["group"] = group
                 cached["source"] = "gtfs"
-                _memory[group] = {**cached, "_ts": time.time()}
+                _memory[group] = {**cached, "_ts": time.time(), "_ttl": CACHE_TTL_SEC}
                 return cached
         try:
-            lines, stops = _build_from_gtfs(bundle_root)
+            lines, stops, errors = _build_from_gtfs(bundle_root)
             now = datetime.now(timezone.utc).isoformat()
+            ttl = PARTIAL_TTL_SEC if errors else CACHE_TTL_SEC
             built: dict[str, dict[str, Any]] = {}
             for g in ("rail", "bus"):
                 line_feats = [
@@ -466,15 +486,16 @@ def get_transit_network(
                     "stop_count": len(stop_feats),
                     "attribution": "STM, REM, exo",
                 }
-                _geojson_path(bundle_root, g).write_text(
-                    json.dumps(
-                        {"geojson": payload["geojson"], "stops": payload["stops"]},
-                        separators=(",", ":"),
-                    ),
-                    encoding="utf-8",
-                )
+                if not errors:
+                    _geojson_path(bundle_root, g).write_text(
+                        json.dumps(
+                            {"geojson": payload["geojson"], "stops": payload["stops"]},
+                            separators=(",", ":"),
+                        ),
+                        encoding="utf-8",
+                    )
                 built[g] = payload
-                _memory[g] = {**payload, "_ts": time.time()}
+                _memory[g] = {**payload, "_ts": time.time(), "_ttl": ttl}
             return built[group]
         except Exception:
             stale = _read_bundle(cache_file)

@@ -28,7 +28,7 @@
   var ready = {};
   var dataReady = {};
   var activePage = 'od-zones';
-  var FRAME_CACHE_BUST = '20260921-flows-reset';
+  var FRAME_CACHE_BUST = '20261202-zone-highlight2';
 
   function parentAttributionParam() {
     try {
@@ -166,7 +166,12 @@
   function setLiveHint(text, page) {
     var el = document.getElementById('liveHint');
     if (!el) return;
-    el.textContent = text || PAGE_HINTS[page || activePage] || '';
+    var shown = text || PAGE_HINTS[page || activePage] || '';
+    el.textContent = shown;
+    var loading = /^\s*loading\b/i.test(shown);
+    el.classList.toggle('is-loading', loading);
+    if (loading) el.setAttribute('aria-busy', 'true');
+    else el.removeAttribute('aria-busy');
   }
 
   function readHintFromFrame(frame) {

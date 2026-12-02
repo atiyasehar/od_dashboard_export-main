@@ -1915,12 +1915,15 @@ def _od10_zone_selection_label(geo_ids: list[str], zone_codes: dict, zone_names:
     if len(geo_ids) > 1:
         return f"{len(geo_ids)} zones"
     geo_id = geo_ids[0]
-    label = zone_codes.get(geo_id) or zone_names.get(geo_id) or geo_id
-    if label and label != geo_id and zone_names.get(geo_id):
-        return f"{zone_names.get(geo_id)} – {zone_codes.get(geo_id, geo_id)}"
-    if zone_names.get(geo_id) and zone_codes.get(geo_id):
-        return f"{zone_names.get(geo_id)} – {zone_codes.get(geo_id)}"
-    return label
+    nom = zone_names.get(geo_id)
+    if nom:
+        text = _dashboard_server._present_zone_name(nom)
+        if text:
+            return text
+    code = zone_codes.get(geo_id)
+    if code and code != geo_id:
+        return str(code)
+    return geo_id
 
 
 @app.route("/api/od/zone_sidebar")

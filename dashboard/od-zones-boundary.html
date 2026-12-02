@@ -195,7 +195,7 @@
   <script src="assets/dashboard-map-transit.js?v=5"></script>
   <script src="assets/loading-overlay.js?v=11"></script>
   <script src="assets/dashboard-nav.js?v=17"></script>
-  <script src="assets/dashboard-zone-ui.js?v=22"></script>
+  <script src="assets/dashboard-zone-ui.js?v=27"></script>
   <script>
   (function () {
     function zoneCt(geoId, meta) {
@@ -327,7 +327,10 @@
       var zones = document.getElementById('linkZones');
       var buildings = document.getElementById('linkBuildings');
       if (layerMode === 'sp23') {
-        document.getElementById('selGeoId').textContent = 'ARTM ' + (props.sp23 || geoId) + (props.nomsp ? ' · ' + props.nomsp : '');
+        var sectorName = (window.DashZoneUi && DashZoneUi.zoneLabel)
+          ? DashZoneUi.zoneLabel(props.sp23 || geoId, { zone_name: props.nomsp || '' })
+          : (props.nomsp || '');
+        document.getElementById('selGeoId').textContent = 'ARTM ' + (props.sp23 || geoId) + (sectorName ? ' · ' + sectorName : '');
         if (flows) flows.style.display = 'none';
         if (zones) zones.style.display = 'none';
         if (buildings) buildings.style.display = 'none';
@@ -387,8 +390,11 @@
         lyr.on('click', function () {
           highlightZone(key, false);
         });
+        var sectorTip = (window.DashZoneUi && DashZoneUi.zoneLabel)
+          ? DashZoneUi.zoneLabel(p.sp23, { zone_name: p.nomsp || '' })
+          : (p.nomsp || '');
         var label = layerMode === 'sp23'
-          ? ('ARTM ' + p.sp23 + (p.nomsp ? '<br>' + p.nomsp : ''))
+          ? ('ARTM ' + p.sp23 + (sectorTip ? '<br>' + sectorTip : ''))
           : zoneCt(p.geo_id, p);
         lyr.bindTooltip(
           '<div class="zone-tooltip"><strong>' + label + '</strong></div>',

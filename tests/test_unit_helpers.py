@@ -101,9 +101,20 @@ class TestLabelsAndFlags:
         assert _od10_zone_selection_label(["1", "2"], {}, {}) == "2 zones"
 
     def test_single_zone_label(self):
-        label = _od10_zone_selection_label(["562"], {"562": "CT-1"}, {"562": "Ville-Marie"})
-        assert "Ville-Marie" in label
-        assert "CT-1" in label
+        label = _od10_zone_selection_label(["562"], {"562": "CT-1"}, {"562": "Montréal : Ville-Marie"})
+        assert label == "Ville-Marie"
+        listed = _od10_zone_selection_label(
+            ["9"],
+            {},
+            {"9": "Pointe-Calumet; Saint-Joseph-du-Lac; Oka, Sainte-Marthe-sur-le-lac"},
+        )
+        assert listed == "Pointe-Calumet"
+        qualified = _od10_zone_selection_label(
+            ["8"],
+            {},
+            {"8": "Montréal : Saint-Laurent (Bois-Franc, parc Industriel)"},
+        )
+        assert qualified == "Saint-Laurent (Bois-Franc)"
 
     def test_empty_label(self):
         assert _od10_zone_selection_label([], {}, {}) == ""

@@ -5,11 +5,15 @@ from __future__ import annotations
 import zipfile
 from pathlib import Path
 
+import pytest
+
 from transit_overlay import (
+    FEEDS,
     _as_fc,
     _colour,
     _mode_for,
     _read_bundle,
+    _require_zip_bytes,
     _resolve_station_id,
     _simplify,
     gtfs_zip_to_layers,
@@ -119,6 +123,16 @@ class TestGtfsZip:
         }
         assert _resolve_station_id(idx, "ST1P") == "ST1"
         assert _resolve_station_id(idx, "ST1") == "ST1"
+
+
+class TestExoFeed:
+    def test_train_url_is_open_data_zip(self):
+        urls = dict(FEEDS)
+        assert urls["exo"].endswith("/donnees-ouvertes/trains/google_transit.zip")
+
+    def test_html_download_is_rejected(self):
+        with pytest.raises(ValueError, match="not a zip"):
+            _require_zip_bytes(b"<!DOCTYPE html><html></html>", "https://exo.example/trains.zip")
 
 
 class TestPrefetch:

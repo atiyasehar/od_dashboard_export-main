@@ -238,16 +238,48 @@ def _zone_short_name_for(geo_id) -> str | None:
     return short or None
 
 
+def _present_zone_name(text: str | None) -> str:
+    """Short place name: first locality, short qualifier, no numeric geo id."""
+    import re
+
+    t = str(text or "").strip()
+    t = re.sub(r"\s+[-–—]\s+\d+(?:\.\d+)?\s*$", "", t).strip()
+    if ";" in t:
+        t = t.split(";", 1)[0].strip()
+    if ":" in t:
+        t = t.split(":", 1)[1].strip()
+    wrapped = re.match(r"^(.*?)\s*\(([^)]*)\)\s*$", t)
+    if wrapped:
+        base = wrapped.group(1).strip()
+        piece = wrapped.group(2).split(",", 1)[0].strip()
+        t = f"{base} ({piece})" if base and piece else (piece or base)
+    if len(t) > 28 and "," in t:
+        depth = 0
+        buf = []
+        for ch in t:
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth = max(0, depth - 1)
+            elif ch == "," and depth == 0:
+                break
+            buf.append(ch)
+        t = "".join(buf).strip()
+    return t
+
+
 def _zone_label_for(geo_id) -> str | None:
-    """UI label: short locality name + geo_id, e.g. 'Ville-Marie - 135'."""
+    """Place name for the UI, without the numeric geo id."""
     if geo_id is None:
         return None
     g = str(geo_id).strip()
     if not g:
         return None
-    short = _zone_short_name_for(g)
-    if short:
-        return f"{short} - {g}"
+    nom = _zone_name_for(g)
+    if nom:
+        text = _present_zone_name(nom)
+        if text:
+            return text
     return g
 
 
