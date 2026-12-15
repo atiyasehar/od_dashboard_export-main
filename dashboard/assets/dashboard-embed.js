@@ -34,7 +34,8 @@
       text = (tmp.textContent || '').trim();
     }
     if (text) {
-      window.parent.postMessage({ type: 'dash-hint', page: pageName(), text: text }, '*');
+      var relang = !!(window.DashI18n && typeof DashI18n.isChanging === 'function' && DashI18n.isChanging());
+      window.parent.postMessage({ type: 'dash-hint', page: pageName(), text: text, relang: relang }, '*');
     }
   }
 

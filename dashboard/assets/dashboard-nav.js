@@ -204,10 +204,8 @@
             if (window.DashConfig && typeof DashConfig.showBoundaryButton === 'function' && !DashConfig.showBoundaryButton()) {
               return;
             }
-            navigateWithTransition(fullPageUrl(page));
-          } else {
-            spaShowPage(page);
           }
+          spaShowPage(page);
           return;
         }
 
@@ -229,17 +227,18 @@
   }
 
   function readAttribution(defaultValue) {
+    // Session is updated synchronously on tab click; the parent URL can lag by a tick
+    // in embed mode, so prefer session when both are set.
+    try {
+      var session = sessionStorage.getItem(ATTRIBUTION_KEY);
+      if (session === 'dest' || session === 'rules') return session;
+    } catch (_) { /* empty */ }
     var fromUrl = readAttributionFromUrl();
     if (fromUrl) {
       persistAttributionSession(fromUrl);
       return fromUrl;
     }
-    try {
-      var v = sessionStorage.getItem(ATTRIBUTION_KEY);
-      return v === 'dest' ? 'dest' : (defaultValue || 'rules');
-    } catch (_) {
-      return defaultValue || 'rules';
-    }
+    return defaultValue || 'rules';
   }
 
   function saveAttribution(value) {
@@ -271,9 +270,8 @@
         persistAttributionSession(fromUrl);
         return;
       }
-      if (sessionStorage.getItem(ATTRIBUTION_KEY) === 'dest') {
-        syncAttributionToUrl('dest');
-      }
+      // Default to rules-based; do not resurrect dest from a previous session.
+      persistAttributionSession('rules');
     } catch (_) { /* empty */ }
   }
 

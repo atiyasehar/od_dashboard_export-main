@@ -3,16 +3,16 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>PopGen · Actual OD survey (PM23)</title>
+  <title>PopGen · Actual OD survey (OD23)</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&family=Outfit:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="assets/loading-overlay.css" />
-  <link rel="stylesheet" href="assets/dashboard-nav.css?v=15" />
+  <link rel="stylesheet" href="assets/dashboard-nav.css?v=16" />
   <link rel="stylesheet" href="assets/dashboard-shell.css?v=11" />
-  <link rel="stylesheet" href="assets/dashboard-spa.css?v=9" />
+  <link rel="stylesheet" href="assets/dashboard-spa.css?v=10" />
   <script src="assets/dashboard-config.js?v=3"></script>
-  <script src="assets/dashboard-zone-ui.js?v=27"></script>
+  <script src="assets/dashboard-zone-ui.js?v=31"></script>
   <script src="assets/loading-overlay.js?v=11"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
@@ -93,31 +93,31 @@
   <div class="app">
     <header class="shell">
       <div>
-        <h1>CMM · Island-eligible car trips</h1>
-        <div class="tagline">PM23 survey · CMM residents · Montreal island emissions</div>
+        <h1 data-i18n="title">CMM · Island-eligible car trips</h1>
+        <div class="tagline" data-i18n="tagline">Montreal island emissions</div>
       </div>
       <nav class="dash-nav" aria-label="OD dashboard views">
-        <a class="dash-nav-link active" data-page="od-zones" href="?view=zones">Zone maps</a>
-        <a class="dash-nav-link" data-page="od-buildings" href="?view=buildings">Buildings</a>
-        <a class="dash-nav-link" data-page="od-flows" href="?view=flows">Flows</a>
-        <a class="dash-nav-link dash-nav-boundaries" data-page="od-boundaries" href="od-zones-boundary.html">Boundaries</a>
+        <a class="dash-nav-link active" data-page="od-zones" href="?view=zones" data-i18n="navZones">Zone maps</a>
+        <a class="dash-nav-link" data-page="od-buildings" href="?view=buildings" data-i18n="navBuildings">Buildings</a>
+        <a class="dash-nav-link" data-page="od-flows" href="?view=flows" data-i18n="navFlows">Flows</a>
+        <a class="dash-nav-link dash-nav-boundaries" data-page="od-boundaries" href="od-zones-boundary.html" data-i18n="navBoundaries">Boundaries</a>
       </nav>
       <span class="pill" id="liveHint">Loading dashboard…</span>
     </header>
 
     <aside class="sidebar">
       <div class="kpis" id="kpis">
-        <div class="kpi"><div class="label" id="kpi-trips-label">Car trips</div><div class="value" id="kpi-trips">—</div><div class="sub" id="kpi-trips-sub"></div></div>
-        <div class="kpi"><div class="label">CO₂ (kg)</div><div class="value" id="kpi-co2">—</div></div>
-        <div class="kpi"><div class="label">Distance (km)</div><div class="value" id="kpi-km">—</div></div>
-        <div class="kpi"><div class="label">Avg kg / trip</div><div class="value green" id="kpi-avg">—</div></div>
+        <div class="kpi"><div class="label" id="kpi-trips-label" data-i18n="carTrips">Car trips</div><div class="value" id="kpi-trips">—</div><div class="sub" id="kpi-trips-sub"></div></div>
+        <div class="kpi"><div class="label" data-i18n="co2kg">CO₂ (kg)</div><div class="value" id="kpi-co2">—</div></div>
+        <div class="kpi"><div class="label" data-i18n="distanceKm">Distance (km)</div><div class="value" id="kpi-km">—</div></div>
+        <div class="kpi"><div class="label" data-i18n="avgKg">Avg kg / trip</div><div class="value green" id="kpi-avg">—</div></div>
       </div>
       <div class="charts-row-2">
-        <div class="card"><h3>Emissions by travel reason (kg CO₂e)</h3><canvas id="chart-emissions"></canvas></div>
+        <div class="card"><h3 data-i18n="chartEmissions">Emissions by travel reason (kg CO₂e)</h3><canvas id="chart-emissions"></canvas></div>
       </div>
       <div class="charts-stack">
-        <div class="card"><h3>Emissions share · island</h3><canvas id="chart-donut"></canvas></div>
-        <div class="card"><h3>Trips by travel reason</h3><canvas id="chart-trips"></canvas></div>
+        <div class="card"><h3 data-i18n="chartShare">Emissions share</h3><canvas id="chart-donut"></canvas></div>
+        <div class="card"><h3 data-i18n="chartTrips">Trips by travel reason</h3><canvas id="chart-trips"></canvas></div>
       </div>
     </aside>
 
@@ -125,11 +125,13 @@
       <iframe class="dash-frame active" id="frame-od-zones" data-page="od-zones" title="Zone maps"></iframe>
       <iframe class="dash-frame" id="frame-od-buildings" data-page="od-buildings" title="Buildings map"></iframe>
       <iframe class="dash-frame" id="frame-od-flows" data-page="od-flows" title="Flows map"></iframe>
+      <iframe class="dash-frame" id="frame-od-boundaries" data-page="od-boundaries" title="Boundaries"></iframe>
     </section>
   </div>
 
-  <script src="assets/dashboard-spa-od.js?v=44"></script>
-  <script src="assets/dashboard-nav.js?v=17"></script>
-  <script src="assets/dashboard-host-od.js?v=27"></script>
+  <script src="assets/dashboard-i18n.js?v=14"></script>
+  <script src="assets/dashboard-spa-od.js?v=73"></script>
+  <script src="assets/dashboard-nav.js?v=19"></script>
+  <script src="assets/dashboard-host-od.js?v=36"></script>
 </body>
 </html>

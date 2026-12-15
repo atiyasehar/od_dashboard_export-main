@@ -41,23 +41,55 @@
       });
   }
 
+  function localNum(text) {
+    return (window.DashI18n && typeof DashI18n.num === 'function') ? DashI18n.num(text) : text;
+  }
+
+  function compactCount(n) {
+    var v = Number(n);
+    if (!Number.isFinite(v)) return '0';
+    var sign = v < 0 ? '-' : '';
+    v = Math.abs(v);
+    var scaled = v;
+    var suffix = '';
+    if (v >= 1e6) { scaled = v / 1e6; suffix = 'M'; }
+    else if (v >= 1e3) { scaled = v / 1e3; suffix = 'k'; }
+    else return localNum(sign + Math.round(v).toLocaleString('en-US'));
+    var text = scaled.toFixed(1);
+    if (text.slice(-2) === '.0') text = text.slice(0, -2);
+    return localNum(sign + text + suffix);
+  }
+
+  function pctText(part, total) {
+    return localNum(((part / total) * 100).toFixed(1) + '%');
+  }
+
   function formatNum(n) {
-    n = Number(n) || 0;
-    if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
-    if (n >= 1e3) return (n / 1e3).toFixed(1) + 'k';
-    return n.toLocaleString();
+    return compactCount(n);
   }
 
   function formatTripsNum(n) {
-    if (window.DashZoneUi && DashZoneUi.formatTrips) return DashZoneUi.formatTrips(n);
-    return String(Math.round(Number(n) || 0));
+    return compactCount(n);
+  }
+
+  function tr(key, fallback) {
+    if (window.DashI18n && typeof DashI18n.t === 'function') return DashI18n.t(key);
+    return fallback;
   }
 
   function shortChartLabel(s, maxLen) {
     if (s == null || s === '') return '';
-    var t = String(s).trim().replace(/_/g, ' ');
-    if (t.length <= maxLen) return t;
-    return t.slice(0, Math.max(1, maxLen - 1)) + '…';
+    var label = (window.DashI18n && typeof DashI18n.category === 'function')
+      ? DashI18n.category(s)
+      : String(s).trim().replace(/_/g, ' ');
+    if (label.length <= maxLen) return label;
+    return label.slice(0, Math.max(1, maxLen - 1)) + '…';
+  }
+
+  /** Axis labels are shortened; tooltips show the full travel reason. */
+  function tooltipCategoryLabel(ctx) {
+    var full = ctx.chart && ctx.chart.data && ctx.chart.data.fullLabels;
+    return (full && full[ctx.dataIndex]) || ctx.label || '';
   }
 
   function sidebarWidth() {
@@ -106,32 +138,28 @@
   }
 
   function formatEmissionsChart(v) {
-    var n = Number(v);
-    if (!Number.isFinite(n) || n <= 0) return '0 kg CO₂e';
-    if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M kg CO₂e';
-    if (n >= 1e3) return (n / 1e3).toFixed(1) + 'k kg CO₂e';
-    return Math.round(n).toLocaleString() + ' kg CO₂e';
+    var kg = Number(v);
+    if (!Number.isFinite(kg) || kg <= 0) return '0';
+    return compactCount(kg);
   }
 
   function emissionsDatasetLabel() {
-    return 'kg CO₂e';
+    return tr('kgCo2e', 'kg CO₂e');
   }
 
   function formatTripsChart(n) {
     var v = Number(n);
     if (!Number.isFinite(v) || v < 0) return '0';
-    if (v >= 1e6) return (v / 1e6).toFixed(1) + 'M';
-    if (v >= 1000) return (v / 1000).toFixed(1) + 'k';
-    return Math.round(v).toLocaleString();
+    return compactCount(v);
   }
 
   function donutTooltipLabel(ctx) {
-    var label = ctx.label || '';
+    var label = tooltipCategoryLabel(ctx);
     var t = Number(ctx.parsed) || 0;
     var arr = ctx.chart.data.datasets[0].data;
     var total = arr.reduce(function (a, b) { return a + b; }, 0);
-    var pct = total ? ((t / total) * 100).toFixed(1) : '0';
-    return label + ': ' + formatEmissionsChart(t) + ' (' + pct + '%)';
+    var pct = total ? pctText(t, total) : localNum('0%');
+    return label + tr('colonSep', ': ') + formatEmissionsChart(t) + ' kg (' + pct + ')';
   }
 
   function avgEmissionsKgPerTrip(avgG) {
@@ -156,6 +184,8 @@
 
   function applyKpiStats(stats, view) {
     if (!stats) return;
+    lastKpiStats = stats;
+    lastKpiView = view;
     var legsInfo = legStatsFrom(stats);
     var expanded = legsInfo.expanded || Number(stats.trips) || 0;
     var kg = totalEmissionsKg(stats);
@@ -169,18 +199,16 @@
 
     if (labelEl) {
       var n = stats.geo_ids && stats.geo_ids.length;
-      if (stats.kpi_scope === 'zone' && n > 1) labelEl.textContent = 'Car trips \u00b7 ' + n + ' zones';
-      else if (stats.kpi_scope === 'zone') labelEl.textContent = 'Car trips \u00b7 zone';
-      else labelEl.textContent = 'Car trips';
+      if (stats.kpi_scope === 'zone' && n > 1) labelEl.textContent = tr('carTripsZones', 'Car trips · {n} zones').replace('{n}', String(n));
+      else if (stats.kpi_scope === 'zone') labelEl.textContent = tr('carTripsZone', 'Car trips · zone');
+      else labelEl.textContent = tr('carTrips', 'Car trips');
     }
     if (el) el.textContent = formatTripsNum(expanded);
     if (subEl) {
       if (stats.zone_label) {
         subEl.textContent = stats.zone_label;
-      } else if (stats.kpi_scope === 'island_eligible') {
-        subEl.textContent = 'CMM residents · island-touch';
       } else if (stats.kpi_scope === 'zone') {
-        subEl.textContent = 'Selected zone';
+        subEl.textContent = tr('selectedZone', 'Selected zone');
       } else {
         subEl.textContent = '';
       }
@@ -219,16 +247,16 @@
   function updateChartTitles(zoneLabel) {
     var suffix = zoneLabel ? (' · ' + zoneLabel) : '';
     var titles = [
-      { sel: '#chart-emissions', base: 'Emissions by travel reason (kg CO₂e)' },
-      { sel: '#chart-donut', base: 'Emissions share' },
-      { sel: '#chart-trips', base: 'Trips by travel reason' },
-      { sel: '#chart-distance', base: 'Distance by travel reason (km)' },
+      { sel: '#chart-emissions', key: 'chartEmissions' },
+      { sel: '#chart-donut', key: 'chartShare' },
+      { sel: '#chart-trips', key: 'chartTrips' },
+      { sel: '#chart-distance', key: 'chartDistance' },
     ];
     titles.forEach(function (item) {
       var canvas = document.querySelector(item.sel);
       var card = canvas && canvas.closest ? canvas.closest('.card') : null;
       var h = card && card.querySelector ? card.querySelector('h3') : null;
-      if (h) h.textContent = item.base + suffix;
+      if (h) h.textContent = tr(item.key, h.getAttribute('data-i18n') || '') + suffix;
     });
   }
 
@@ -237,16 +265,54 @@
     return d.trips;
   }
 
+  function chartCanvases() {
+    return ['chart-emissions', 'chart-trips', 'chart-donut'].map(function (id) {
+      return document.getElementById(id);
+    }).filter(Boolean);
+  }
+
+  function setChartEmptyNotes(message) {
+    chartCanvases().forEach(function (canvas) {
+      var card = canvas.closest ? canvas.closest('.card') : null;
+      if (!card) return;
+      var note = card.querySelector('.chart-empty');
+      if (!note) {
+        note = document.createElement('p');
+        note.className = 'chart-empty';
+        note.style.cssText = 'margin:0.75rem 0.15rem 0.2rem;color:#8b9cb8;font-size:0.8rem;line-height:1.35;';
+        card.appendChild(note);
+      }
+      if (message) {
+        note.hidden = false;
+        note.textContent = message;
+        canvas.style.display = 'none';
+      } else {
+        note.hidden = true;
+        canvas.style.display = '';
+      }
+    });
+  }
+
+  function clearHostCharts() {
+    if (chartEmissions) { chartEmissions.destroy(); chartEmissions = null; }
+    if (chartTrips) { chartTrips.destroy(); chartTrips = null; }
+    if (chartDonut) { chartDonut.destroy(); chartDonut = null; }
+  }
+
   function applySidebarCharts(byCategory, zoneStats, zoneLabel) {
-    var cats = (byCategory && byCategory.length)
-      ? byCategory
-      : scaleCategoriesForZone(cachedByCategory, zoneStats);
+    var cats = (byCategory && byCategory.length) ? byCategory : null;
     selectedZoneLabel = zoneLabel || '';
     if (cats && cats.length) {
       selectedZoneByCategory = cats;
+      setChartEmptyNotes('');
       initCharts(cats);
       updateChartTitles(zoneLabel || '');
+      return;
     }
+    selectedZoneByCategory = null;
+    clearHostCharts();
+    updateChartTitles(zoneLabel || '');
+    if (zoneLabel) setChartEmptyNotes(tr('noReasonBreakdown', 'No travel-reason breakdown for this zone'));
   }
 
   function setActiveView(page) {
@@ -265,6 +331,7 @@
       ticks: {
         color: '#8b9cb8',
         font: { size: compact ? 9 : 10 },
+        maxTicksLimit: 4,
         callback: valueFormatter,
       },
       grid: { color: 'rgba(148,163,184,0.08)' },
@@ -286,10 +353,11 @@
         tooltip: {
           callbacks: {
             label: function (ctx) {
-              var label = ctx.label || '';
+              var label = tooltipCategoryLabel(ctx);
               var raw = horizontal ? ctx.parsed.x : ctx.parsed.y;
-              if (kind === 'trips') return label + ': ' + formatTripsChart(raw) + ' trips';
-              return label + ': ' + formatEmissionsChart(raw);
+              var sep = tr('colonSep', ': ');
+              if (kind === 'trips') return label + sep + formatTripsChart(raw) + ' ' + tr('tripsUnit', 'trips');
+              return label + sep + formatEmissionsChart(raw) + ' kg';
             },
           },
         },
@@ -300,7 +368,7 @@
           font: { size: 9, weight: '500' },
           formatter: function (value) {
             if (kind === 'trips') return formatTripsChart(value);
-            return !total ? '' : ((value / total) * 100).toFixed(1) + '%';
+            return !total ? '' : pctText(value, total);
           },
         },
       },
@@ -316,12 +384,14 @@
   function initCharts(byCategory) {
     if (typeof Chart === 'undefined') return;
     if (!byCategory || !byCategory.length) return;
+    setChartEmptyNotes('');
     var compact = compactCharts();
     var sorted = byCategory.slice().sort(function (a, b) {
       return (b.total_emissions_g || 0) - (a.total_emissions_g || 0);
     });
     var labelLen = compact ? 11 : 18;
     var labels = sorted.map(function (d) { return shortChartLabel(d.category, labelLen); });
+    var fullLabels = sorted.map(function (d) { return shortChartLabel(d.category, Infinity); });
     var emissionsData = sorted.map(function (d) { return emissionsChartValue(d); });
     var tripsData = sorted.map(function (d) { return tripCountFromCategory(d); });
     var totalEmissions = emissionsData.reduce(function (a, b) { return a + b; }, 0);
@@ -338,7 +408,7 @@
       if (chartEmissions) chartEmissions.destroy();
       chartEmissions = new Chart(ce, {
         type: 'bar',
-        data: { labels: labels, datasets: [{ label: emissionsDatasetLabel(), data: emissionsData, backgroundColor: bgColors, borderRadius: 6 }] },
+        data: { labels: labels, fullLabels: fullLabels, datasets: [{ label: emissionsDatasetLabel(), data: emissionsData, backgroundColor: bgColors, borderRadius: 6 }] },
         options: barChartOptions(compact, totalEmissions, horizontal, 'emissions'),
         plugins: [ChartDataLabels],
       });
@@ -349,7 +419,7 @@
       if (chartTrips) chartTrips.destroy();
       chartTrips = new Chart(ct, {
         type: 'bar',
-        data: { labels: labels, datasets: [{ label: 'Trips', data: tripsData, backgroundColor: bgColors, borderRadius: 6 }] },
+        data: { labels: labels, fullLabels: fullLabels, datasets: [{ label: tr('trips', 'Trips'), data: tripsData, backgroundColor: bgColors, borderRadius: 6 }] },
         options: barChartOptions(compact, totalTrips, horizontal, 'trips'),
         plugins: [ChartDataLabels],
       });
@@ -360,7 +430,7 @@
       if (chartDonut) chartDonut.destroy();
       chartDonut = new Chart(cd, {
         type: 'doughnut',
-        data: { labels: labels, datasets: [{ data: emissionsData, backgroundColor: bgColors, borderWidth: 0 }] },
+        data: { labels: labels, fullLabels: fullLabels, datasets: [{ data: emissionsData, backgroundColor: bgColors, borderWidth: 0 }] },
         options: {
           responsive: true,
           maintainAspectRatio: false,
@@ -385,7 +455,7 @@
               formatter: function (value, ctx) {
                 var arr = ctx.chart.data.datasets[0].data;
                 var total = arr.reduce(function (a, b) { return a + b; }, 0);
-                return !total ? '' : ((value / total) * 100).toFixed(1) + '%';
+                return !total ? '' : pctText(value, total);
               },
             },
           },
@@ -410,7 +480,6 @@
       kpi_scope: 'zone',
     });
     applyKpiStats(statsNow, activeView);
-    applySidebarCharts(null, statsNow, statsNow.zone_label);
   }
 
   function loadHostSidebar() {
@@ -502,6 +571,16 @@
     });
   }
 
+  var lastKpiStats = null;
+  var lastKpiView = null;
+
+  function refreshLanguage() {
+    var cats = selectedZoneByCategory || cachedByCategory;
+    if (cats) initCharts(cats);
+    updateChartTitles(selectedZoneLabel || '');
+    if (lastKpiStats) applyKpiStats(lastKpiStats, lastKpiView || activeView);
+  }
+
   function resizeCharts() {
     var cats = selectedZoneByCategory || cachedByCategory;
     if (cats) {
@@ -521,5 +600,10 @@
     setKpiLoading: setKpiLoading,
     setActiveView: setActiveView,
     resizeCharts: resizeCharts,
+    refreshLanguage: refreshLanguage,
   };
+
+  if (window.DashI18n && typeof DashI18n.onChange === 'function') {
+    DashI18n.onChange(refreshLanguage);
+  }
 })();

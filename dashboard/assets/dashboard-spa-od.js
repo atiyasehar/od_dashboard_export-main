@@ -2,7 +2,7 @@
 (function () {
   var PAGE_HINTS = {
     'od-zones': 'Click a zone · Ctrl/Cmd+click to add more',
-    'od-buildings': 'Click a zone to load buildings · Ctrl/Cmd+click to add',
+    'od-buildings': 'Click a zone to load buildings',
     'od-flows': 'Click a destination · Ctrl/Cmd+click to add',
   };
 
@@ -10,25 +10,28 @@
     'od-zones': 'zones',
     'od-buildings': 'buildings',
     'od-flows': 'flows',
+    'od-boundaries': 'boundaries',
   };
 
   var PAGE_BY_VIEW = {
     zones: 'od-zones',
     buildings: 'od-buildings',
     flows: 'od-flows',
+    boundaries: 'od-boundaries',
   };
 
   var FRAME_PATHS = {
     'od-zones': 'od.html',
     'od-buildings': 'od-buildings.html',
     'od-flows': 'od-flows.html',
+    'od-boundaries': 'od-zones-boundary.html',
   };
 
   var frames = {};
   var ready = {};
   var dataReady = {};
   var activePage = 'od-zones';
-  var FRAME_CACHE_BUST = '20261202-zone-highlight2';
+  var FRAME_CACHE_BUST = '20261214-ui4';
 
   function parentAttributionParam() {
     try {
@@ -49,10 +52,16 @@
     }
   }
 
+  function boundariesEnabled() {
+    return !(window.DashConfig && typeof DashConfig.showBoundaryButton === 'function' && !DashConfig.showBoundaryButton());
+  }
+
   function qsViewPage() {
     try {
       var v = (new URLSearchParams(window.location.search).get('view') || '').trim().toLowerCase();
-      return PAGE_BY_VIEW[v] || 'od-zones';
+      var page = PAGE_BY_VIEW[v] || 'od-zones';
+      if (page === 'od-boundaries' && !boundariesEnabled()) return 'od-zones';
+      return page;
     } catch (_) {
       return 'od-zones';
     }
@@ -163,12 +172,39 @@
     }
   }
 
+  var HINT_KEYS = {
+    'od-zones': 'hintZones',
+    'od-buildings': 'hintBuildings',
+    'od-flows': 'hintFlows',
+    'od-boundaries': 'boundHintCt',
+  };
+
+  function hintText(page) {
+    var key = HINT_KEYS[page || activePage];
+    if (key && window.DashI18n && typeof DashI18n.t === 'function') return DashI18n.t(key);
+    return PAGE_HINTS[page || activePage] || '';
+  }
+
+  function isKnownHint(text) {
+    var shown = String(text || '').trim();
+    if (!shown) return false;
+    var pages = ['od-zones', 'od-buildings', 'od-flows'];
+    for (var i = 0; i < pages.length; i++) {
+      if (shown === PAGE_HINTS[pages[i]]) return true;
+      var key = HINT_KEYS[pages[i]];
+      if (window.DashI18n && typeof DashI18n.text === 'function') {
+        if (shown === DashI18n.text('en', key) || shown === DashI18n.text('fr', key)) return true;
+      }
+    }
+    return false;
+  }
+
   function setLiveHint(text, page) {
     var el = document.getElementById('liveHint');
     if (!el) return;
-    var shown = text || PAGE_HINTS[page || activePage] || '';
+    var shown = text || hintText(page);
     el.textContent = shown;
-    var loading = /^\s*loading\b/i.test(shown);
+    var loading = /^\s*(loading|chargement)\b/i.test(shown);
     el.classList.toggle('is-loading', loading);
     if (loading) el.setAttribute('aria-busy', 'true');
     else el.removeAttribute('aria-busy');
@@ -215,11 +251,12 @@
       try { frame.contentWindow.postMessage({ type: 'dash-show' }, '*'); } catch (_2) { /* empty */ }
     }, 120);
     var hint = readHintFromFrame(frame);
-    setLiveHint(hint || PAGE_HINTS[page], page);
+    setLiveHint(hint || hintText(page), page);
   }
 
   function preloadAllFrames() {
     Object.keys(frames).forEach(function (page) {
+      if (page === 'od-boundaries' && page !== activePage) return;
       if (!frames[page].src) {
         frames[page].src = frameUrl(page);
       }
@@ -227,6 +264,7 @@
   }
 
   function showPage(page, push, opts) {
+    if (page === 'od-boundaries' && !boundariesEnabled()) return;
     if (!frames[page]) return;
     var keepFlowsDest = !!(opts && opts.keepFlowsDest);
     Object.keys(frames).forEach(function (key) {
@@ -236,6 +274,7 @@
       frames[page].src = frameUrl(page);
     }
     activePage = page;
+    document.body.classList.toggle('dash-view-boundaries', page === 'od-boundaries');
     setActiveNav(page);
     if (window.DashHostOd && typeof DashHostOd.setActiveView === 'function') {
       DashHostOd.setActiveView(page);
@@ -325,7 +364,7 @@
     if (!window.PageLoading) return Promise.resolve();
     PageLoading.init();
     PageLoading.show();
-    setLiveHint('Loading dashboard…', activePage);
+    setLiveHint((window.DashI18n && DashI18n.t) ? DashI18n.t('hintLoading') : 'Loading dashboard…', activePage);
     if (window.DashHostOd && typeof DashHostOd.setKpiLoading === 'function') {
       DashHostOd.setKpiLoading(true);
     }
@@ -333,7 +372,9 @@
     var sidebarP = window.DashHostOd ? DashHostOd.loadHostSidebar() : Promise.resolve();
     var activeDataP = waitForFrameData(activePage, 120000);
     var activeFrameP = waitForFrame(activePage, 45000);
-    var allDataP = Promise.all(Object.keys(frames).map(function (p) {
+    var allDataP = Promise.all(Object.keys(frames).filter(function (p) {
+      return frames[p] && frames[p].src;
+    }).map(function (p) {
       return waitForFrameData(p, 180000);
     }));
     var dismissP = Promise.race([
@@ -348,7 +389,7 @@
       })
       .finally(function () {
         if (window.DashHostOd) DashHostOd.setKpiLoading(false);
-        setLiveHint(PAGE_HINTS[activePage], activePage);
+        setLiveHint(hintText(activePage), activePage);
         allDataP.catch(function () { /* background preload */ });
       });
   }
@@ -405,7 +446,10 @@
         onFrameDataReady(e.data.page, e.data.detail);
       }
       if (e.data.type === 'dash-hint' && e.data.page === activePage && e.data.text) {
-        setLiveHint(e.data.text, e.data.page);
+        var shownHint = document.getElementById('liveHint');
+        // The host's own onChange handler has already translated its page hint.
+        var keepOwnHint = e.data.relang && shownHint && isKnownHint(shownHint.textContent);
+        if (!keepOwnHint) setLiveHint(e.data.text, e.data.page);
       }
       if (e.data.type === 'dash-attribution') {
         syncAttributionFromMessage(e.data.attribution);
@@ -474,6 +518,7 @@
     Object.keys(frames).forEach(function (key) {
       frames[key].classList.toggle('active', key === initial);
     });
+    document.body.classList.toggle('dash-view-boundaries', initial === 'od-boundaries');
     setActiveNav(initial);
     if (window.DashHostOd && typeof DashHostOd.setActiveView === 'function') {
       DashHostOd.setActiveView(initial);
@@ -494,4 +539,11 @@
 
   window.DashSpaOd = { showPage: showPage };
   window.DashSpa = window.DashSpaOd;
+
+  if (window.DashI18n && typeof DashI18n.onChange === 'function') {
+    DashI18n.onChange(function () {
+      var el = document.getElementById('liveHint');
+      if (el && isKnownHint(el.textContent)) setLiveHint(hintText(activePage), activePage);
+    });
+  }
 })();

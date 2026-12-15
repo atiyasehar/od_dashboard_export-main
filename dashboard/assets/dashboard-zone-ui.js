@@ -2,7 +2,7 @@
 
 (function (global) {
 
-  var VERSION = '20261202-3';
+  var VERSION = '20261214-1';
 
   var _zoneCodeMap = null;
   var _zoneNameMap = null;
@@ -72,6 +72,7 @@
    */
   function presentZoneName(text) {
     var t = String(text || '').trim();
+    t = t.replace(/S\?urs/g, 'S\u0153urs').replace(/s\?urs/g, 's\u0153urs');
     t = t.replace(/\s+[-–—]\s+\d+(?:\.\d+)?\s*$/, '').trim();
     var semi = t.indexOf(';');
     if (semi >= 0) t = t.slice(0, semi).trim();
@@ -105,7 +106,7 @@
     return String(geoId != null ? geoId : '').trim();
   }
 
-  /** Census-tract zone_code (SR) for display; falls back to geo_id. */
+  /** Zone code for display; falls back to the sector id. */
   function ctLabel(geoId, meta) {
     meta = meta || {};
     if (meta.zone_code) return String(meta.zone_code);
@@ -189,14 +190,29 @@
 
 
 
+  function localNum(text) {
+    return (global.DashI18n && typeof global.DashI18n.num === 'function') ? global.DashI18n.num(text) : text;
+  }
+
+  function compactCount(n) {
+    var v = Number(n);
+    if (!Number.isFinite(v)) return '0';
+    var sign = v < 0 ? '-' : '';
+    v = Math.abs(v);
+    var scaled = v;
+    var suffix = '';
+    if (v >= 1e6) { scaled = v / 1e6; suffix = 'M'; }
+    else if (v >= 1e3) { scaled = v / 1e3; suffix = 'k'; }
+    else return localNum(sign + Math.round(v).toLocaleString('en-US'));
+    var text = scaled.toFixed(1);
+    if (text.slice(-2) === '.0') text = text.slice(0, -2);
+    return localNum(sign + text + suffix);
+  }
+
   function formatTrips(n) {
-
     n = Math.round(Number(n) || 0);
-
     if (!Number.isFinite(n) || n < 0) return '0';
-
-    return n.toLocaleString(undefined, { maximumFractionDigits: 0 });
-
+    return compactCount(n);
   }
 
 
@@ -207,13 +223,13 @@
 
     if (!Number.isFinite(t) || t < 0) return '— t';
 
-    if (t >= 1000) return t.toLocaleString(undefined, { maximumFractionDigits: 0 }) + ' t';
+    if (t >= 1000) return localNum(t.toLocaleString('en-US', { maximumFractionDigits: 0 }) + ' t');
 
-    if (t >= 100) return t.toFixed(1) + ' t';
+    if (t >= 100) return localNum(t.toFixed(1) + ' t');
 
-    if (t >= 10) return t.toFixed(1) + ' t';
+    if (t >= 10) return localNum(t.toFixed(1) + ' t');
 
-    return t.toFixed(2) + ' t';
+    return localNum(t.toFixed(2) + ' t');
 
   }
 
@@ -225,11 +241,11 @@
 
     if (!Number.isFinite(n) || n < 0) return null;
 
-    if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M km';
+    if (n >= 1e6) return localNum((n / 1e6).toFixed(2) + 'M km');
 
-    if (n >= 1e3) return (n / 1e3).toFixed(1) + 'k km';
+    if (n >= 1e3) return localNum((n / 1e3).toFixed(1) + 'k km');
 
-    return n.toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' km';
+    return localNum(n.toLocaleString('en-US', { maximumFractionDigits: 1 }) + ' km');
 
   }
 
@@ -313,7 +329,8 @@
 
   function formatWeightedTripsLabel(row) {
     var trips = Number(row.trips_weighted != null ? row.trips_weighted : row.trips) || 0;
-    return formatTrips(trips) + ' trips';
+    var unit = (global.DashI18n && DashI18n.t) ? DashI18n.t('tripsUnit') : 'trips';
+    return formatTrips(trips) + ' ' + unit;
   }
 
   var formatExpandedTripsLabel = formatWeightedTripsLabel;
@@ -627,10 +644,15 @@
     var zoneTrips = 0;
     var zoneEmis = 0;
     var zoneKm = 0;
+    var droppedTrips = 0;
+    var droppedEmis = 0;
+    var droppedKm = 0;
     var base = null;
+    var destNames = {};
     (payloads || []).forEach(function (p) {
       if (!p) return;
       if (!base) base = p;
+      if (p.dest_geo_id != null && p.dest_zone_name) destNames[String(p.dest_geo_id)] = String(p.dest_zone_name);
       if (Number.isFinite(Number(p.dest_lat))) lats.push(Number(p.dest_lat));
       if (Number.isFinite(Number(p.dest_lon))) lons.push(Number(p.dest_lon));
       zoneTrips += Number(p.dest_zone_trips != null ? p.dest_zone_trips : p.dest_rules_trips) || 0;
@@ -638,7 +660,14 @@
       zoneKm += Number(p.dest_zone_distance_km) || 0;
       (p.flows || []).forEach(function (f) {
         var oid = String(f && f.orig_geo_id != null ? f.orig_geo_id : '');
-        if (!oid || destSet[oid]) return;
+        if (!oid || destSet[oid]) {
+          if (oid && destSet[oid]) {
+            droppedTrips += Number(f.trips) || 0;
+            droppedEmis += Number(f.total_emissions_g) || 0;
+            droppedKm += Number(f.total_distance_km) || 0;
+          }
+          return;
+        }
         if (!byOrig[oid]) {
           byOrig[oid] = {
             orig_geo_id: oid,
@@ -695,13 +724,17 @@
     out.dest_zone_distance_km = zoneKm;
     out.dest_rules_trips = zoneTrips;
     out.dest_rules_emissions_g = zoneEmis;
-    if (ids.length > 1) {
-      out.dest_zone_label = ids.length + ' zones';
-      out.zone_label = ids.length + ' zones';
+    // Every id inside one ARTM sector carries the sector name, so count names, not ids.
+    var sectors = {};
+    ids.forEach(function (id) { sectors[destNames[id] || id] = true; });
+    var sectorCount = Object.keys(sectors).length;
+    if (sectorCount > 1) {
+      out.dest_zone_label = sectorCount + ' zones';
+      out.zone_label = sectorCount + ' zones';
     }
-    var intraTrips = Math.max(0, zoneTrips - extTrips);
-    var intraEmis = Math.max(0, zoneEmis - extEmis);
-    var intraKm = Math.max(0, zoneKm - extKm);
+    var intraTrips = droppedTrips + Math.max(0, zoneTrips - extTrips - droppedTrips);
+    var intraEmis = droppedEmis + Math.max(0, zoneEmis - extEmis - droppedEmis);
+    var intraKm = droppedKm + Math.max(0, zoneKm - extKm - droppedKm);
     if (intraTrips > 0 || intraEmis > 0) {
       out.intra_zone = {
         orig_geo_id: ids[0] || '',
@@ -834,7 +867,9 @@
       lab.textContent = labelForId ? (labelForId(gid) || gid) : gid;
       var btn = document.createElement('button');
       btn.type = 'button';
-      btn.setAttribute('aria-label', 'Remove zone ' + gid);
+      btn.setAttribute('aria-label', (global.DashI18n && DashI18n.t)
+        ? DashI18n.t('removeZone', { name: lab.textContent })
+        : 'Remove zone ' + gid);
       btn.textContent = '\u00d7';
       btn.addEventListener('click', function (ev) {
         ev.preventDefault();
@@ -869,6 +904,7 @@
 
     resolveGeoIdQuery: resolveGeoIdQuery,
 
+    compactCount: compactCount,
     formatTrips: formatTrips,
 
     formatTonnesFromG: formatTonnesFromG,

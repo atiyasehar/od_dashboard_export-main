@@ -3,12 +3,12 @@
   var STORAGE_ON = 'dash.transit.on';
   var STORAGE_MODES = 'dash.transit.modes';
   var DEFAULT_MODES = { metro: true, rem: true, train: true, tram: true, bus: true };
-  var MODE_LABEL = {
-    metro: 'Metro',
-    rem: 'REM',
-    train: 'Train',
-    tram: 'Tram',
-    bus: 'Bus',
+  var MODE_I18N = {
+    metro: 'transitMetro',
+    rem: 'transitRem',
+    train: 'transitTrain',
+    tram: 'transitTram',
+    bus: 'transitBus',
   };
   var MODE_FALLBACK = {
     metro: '#00a651',
@@ -187,7 +187,7 @@
         fillOpacity: 0.9,
         interactive: false,
       });
-      marker.bindTooltip(props.name || 'Stop', {
+      marker.bindTooltip(props.name || tr('stopWord'), {
         className: 'dash-transit-tooltip',
         direction: 'top',
         offset: [0, -4],
@@ -207,7 +207,7 @@
         tooltipAnchor: [0, -size[1] + 8],
       }),
     });
-    var label = props.name || 'Stop';
+    var label = props.name || tr('stopWord');
     if (props.ref) label += ' · ' + props.ref;
     marker.bindTooltip(label, {
       className: 'dash-transit-tooltip',
@@ -292,26 +292,38 @@
       });
   }
 
-  function setStatus(text, isErr) {
-    state.status = text || '';
-    state.statusErr = !!isErr;
+  function tr(key, vars) {
+    if (global.DashI18n && typeof global.DashI18n.t === 'function') return global.DashI18n.t(key, vars);
+    return key;
+  }
+
+  var statusSpec = null;
+
+  function setStatus(key, isErr, vars) {
+    statusSpec = { key: key || '', err: !!isErr, vars: vars || null };
+    paintStatus();
+  }
+
+  function paintStatus() {
+    state.status = statusSpec && statusSpec.key ? tr(statusSpec.key, statusSpec.vars) : '';
+    state.statusErr = !!(statusSpec && statusSpec.err);
     notify();
   }
 
   function ensureRail() {
     if (state.railFc) return Promise.resolve(state.railFc);
     if (state.railPromise) return state.railPromise;
-    setStatus('Loading STM / REM / exo…');
+    setStatus('transitLoadingRail');
     state.railPromise = fetchGroup('rail').then(function (payload) {
       state.railFc = payload.geojson;
       state.railStops = payload.stops;
       var n = (payload.geojson.features || []).length;
       var s = (payload.stops.features || []).length;
-      setStatus(n ? (n + ' lines · ' + s + ' stations') : 'No rail lines found');
+      setStatus(n ? 'transitRailCount' : 'transitNoRail', false, n ? { n: n, s: s } : null);
       return payload.geojson;
     }).catch(function (err) {
       state.railPromise = null;
-      setStatus(err.message || 'Transit overlay unavailable', true);
+      setStatus(err.message || 'transitUnavailable', true);
       throw err;
     });
     return state.railPromise;
@@ -320,16 +332,16 @@
   function ensureBus() {
     if (state.busFc) return Promise.resolve(state.busFc);
     if (state.busPromise) return state.busPromise;
-    setStatus('Loading bus routes…');
+    setStatus('transitLoadingBus');
     state.busPromise = fetchGroup('bus').then(function (payload) {
       state.busFc = payload.geojson;
       state.busStops = payload.stops;
       var n = (payload.geojson.features || []).length;
-      setStatus(n ? (n + ' bus routes') : 'No bus routes found');
+      setStatus(n ? 'transitBusCount' : 'transitNoBus', false, n ? { n: n } : null);
       return payload.geojson;
     }).catch(function (err) {
       state.busPromise = null;
-      setStatus(err.message || 'Bus overlay unavailable', true);
+      setStatus(err.message || 'transitBusUnavailable', true);
       throw err;
     });
     return state.busPromise;
@@ -349,8 +361,8 @@
       var railN = (state.railFc && state.railFc.features) ? state.railFc.features.length : 0;
       var stopN = (state.railStops && state.railStops.features) ? state.railStops.features.length : 0;
       var busN = (state.busFc && state.busFc.features) ? state.busFc.features.length : 0;
-      if (state.modes.bus) setStatus(railN + ' rail · ' + stopN + ' stations · ' + busN + ' bus');
-      else setStatus(railN + ' rail · ' + stopN + ' stations');
+      if (state.modes.bus) setStatus('transitSummaryBus', false, { rail: railN, stops: stopN, bus: busN });
+      else setStatus('transitSummary', false, { rail: railN, stops: stopN });
       redrawAll();
     }).catch(redrawAll);
   }
@@ -407,7 +419,7 @@
         '<label>' +
           '<input type="checkbox" data-transit-mode="' + mode + '">' +
           '<span class="dash-transit-swatch" style="background:' + MODE_FALLBACK[mode] + '"></span>' +
-          MODE_LABEL[mode] +
+          '<span data-i18n="' + MODE_I18N[mode] + '">' + tr(MODE_I18N[mode]) + '</span>' +
         '</label>'
       );
     }).join('');
@@ -415,7 +427,7 @@
       '<div class="dash-transit-ctrl">' +
         '<label class="dash-transit-title">' +
           '<input type="checkbox" data-transit-on>' +
-          'Transit overlay' +
+          '<span data-i18n="transitOverlay">' + tr('transitOverlay') + '</span>' +
         '</label>' +
         '<div class="dash-transit-modes" hidden>' + modes + '</div>' +
         '<div class="dash-transit-status" hidden></div>' +
@@ -470,9 +482,19 @@
   }
 
   loadState();
+  if (global.addEventListener) {
+    global.addEventListener('dash-lang-change', function () {
+      paintStatus();
+      if (global.DashI18n && typeof global.DashI18n.apply === 'function') {
+        document.querySelectorAll('.dash-transit-ctrl').forEach(function (el) {
+          global.DashI18n.apply(el);
+        });
+      }
+    });
+  }
+
   global.DashMapTransit = {
     attach: attach,
-    MODE_LABEL: MODE_LABEL,
     RAIL_MODES: RAIL_MODES,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

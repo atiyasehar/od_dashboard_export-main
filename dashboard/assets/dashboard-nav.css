@@ -58,13 +58,47 @@ header.shell .dash-nav {
   justify-content: center;
 }
 
-header.shell #liveHint {
+header.shell .shell-tools {
   grid-column: 3;
   justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-width: 0;
   max-width: 100%;
+}
+
+header.shell #liveHint {
+  max-width: 28rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.lang-toggle {
+  display: inline-flex;
+  flex: none;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.lang-toggle button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 0.32rem 0.58rem;
+  cursor: pointer;
+}
+
+.lang-toggle button.is-active {
+  color: #042f2e;
+  background: #5eead4;
 }
 
 @media (max-width: 900px) {
@@ -75,6 +109,7 @@ header.shell #liveHint {
 
   header.shell > div:first-child,
   header.shell .dash-nav,
+  header.shell .shell-tools,
   header.shell #liveHint {
     grid-column: 1;
     justify-self: stretch;
@@ -83,6 +118,10 @@ header.shell #liveHint {
   header.shell .dash-nav {
     justify-content: flex-start;
     flex-wrap: wrap;
+  }
+
+  header.shell .shell-tools {
+    justify-content: space-between;
   }
 
   header.shell #liveHint {

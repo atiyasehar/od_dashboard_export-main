@@ -243,6 +243,7 @@ def _present_zone_name(text: str | None) -> str:
     import re
 
     t = str(text or "").strip()
+    t = t.replace("S?urs", "S\u0153urs").replace("s?urs", "s\u0153urs")
     t = re.sub(r"\s+[-–—]\s+\d+(?:\.\d+)?\s*$", "", t).strip()
     if ";" in t:
         t = t.split(";", 1)[0].strip()

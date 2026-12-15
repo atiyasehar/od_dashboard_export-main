@@ -46,6 +46,20 @@
   min-height: 0;
 }
 
+.dash-spa-host.dash-view-boundaries .sidebar {
+  display: none;
+}
+
+.dash-spa-host.dash-view-boundaries .app {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.dash-spa-host.dash-view-boundaries .main,
+.dash-spa-host.dash-view-boundaries .dash-frames-wrap {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+
 .dash-spa-host .kpi .label {
   font-size: 0.58rem;
   letter-spacing: 0.06em;

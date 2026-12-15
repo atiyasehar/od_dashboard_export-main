@@ -69,6 +69,7 @@ const flows = U.mergeIncomingPayloads(['A', 'B'], [
 ]);
 out.flowOrigs = (flows.flows || []).map((f) => f.orig_geo_id);
 out.flowXTrips = (flows.flows || []).find((f) => f.orig_geo_id === 'X').trips;
+out.flowIntraTrips = flows.intra_zone ? flows.intra_zone.trips : 0;
 const PRESETS = [
   { id: 'all', label: 'All', minKg: 0, maxKg: null },
   { id: 'low', label: '0 – 25 t', minKg: 0, maxKg: 25000 },
@@ -158,6 +159,7 @@ def test_aggregate_and_categories(zone_ui):
 def test_merge_incoming_drops_intra(zone_ui):
     assert zone_ui["flowOrigs"] == ["X"]
     assert zone_ui["flowXTrips"] == 5
+    assert zone_ui["flowIntraTrips"] == 13
 
 
 def test_unused_emission_range_labels_hidden(zone_ui):

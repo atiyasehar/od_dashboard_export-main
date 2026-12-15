@@ -51,7 +51,7 @@
     if (state.fc) return Promise.resolve(state.fc);
     if (state.promise) return state.promise;
     state.status = '';
-    state.promise = fetch(assetUrl() + '?v=2')
+    state.promise = fetch(assetUrl() + '?v=3')
       .then(function (r) {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
@@ -208,9 +208,13 @@
         onEachFeature: function (feature, layer) {
           var name = feature.properties && feature.properties.nomsp;
           layer.bindTooltip(
-            (name ? '<strong>' + escapeTip(name) + '</strong><br>' : '') +
-              'Outside Montreal Island<br>' +
-              '<span style="color:#94a3b8">Only island zones can be selected</span>',
+            function () {
+              var i18n = global.DashI18n && DashI18n.t;
+              return (name ? '<strong>' + escapeTip(name) + '</strong><br>' : '') +
+                (i18n ? DashI18n.t('offIslandTitle') : 'Outside Montreal Island') + '<br>' +
+                '<span style="color:#94a3b8">' +
+                (i18n ? DashI18n.t('offIslandNote') : 'Only island zones can be selected') + '</span>';
+            },
             { sticky: true, className: 'dash-artm-off-tip', opacity: 1, direction: 'top' }
           );
         },
@@ -267,13 +271,15 @@
       options: { position: 'bottomleft' },
       onAdd: function () {
         var wrap = global.L.DomUtil.create('div', 'dash-artm-wrap');
+        var label = (global.DashI18n && DashI18n.t) ? DashI18n.t('artmBoundaries') : 'ARTM boundaries';
+        var note = (global.DashI18n && DashI18n.t) ? DashI18n.t('islandOnly') : 'Only Montreal Island zones can be selected';
         wrap.innerHTML =
           '<div class="dash-artm-ctrl">' +
             '<label>' +
-              '<input type="checkbox" data-artm-on>' +
-              'ARTM boundaries' +
+              '<input type="checkbox" data-artm-on> ' +
+              '<span data-i18n="artmBoundaries">' + label + '</span>' +
             '</label>' +
-            '<div class="dash-artm-note">Only Montreal Island zones can be selected</div>' +
+            '<div class="dash-artm-note" data-i18n="islandOnly">' + note + '</div>' +
             '<div class="dash-artm-status" hidden></div>' +
           '</div>';
         global.L.DomEvent.disableClickPropagation(wrap);
@@ -383,32 +389,80 @@
     });
   }
 
+  function sectorOnlyPayload(payload) {
+    var zones = (payload.zones || []).filter(function (z) { return z && (z.artm || z.sp23); });
+    var features = ((payload.geojson && payload.geojson.features) || []).filter(function (f) {
+      var p = f && f.properties;
+      return p && (p.artm || p.sp23);
+    });
+    return Object.assign({}, payload, {
+      zones: zones,
+      geojson: { type: 'FeatureCollection', features: features },
+    });
+  }
+
+  function isSectorFeature(feature) {
+    var p = feature && feature.properties;
+    var t = feature && feature.geometry && feature.geometry.type;
+    if (t !== 'Polygon' && t !== 'MultiPolygon') return false;
+    return !!(p && (p.artm || p.sp23));
+  }
+
+  function featureAnchor(feature) {
+    var geom = feature && feature.geometry;
+    if (!geom) return null;
+    var best = null;
+    var bestN = 0;
+    function consider(ring) {
+      if (!ring || ring.length < 3) return;
+      var lat = 0;
+      var lon = 0;
+      var n = 0;
+      var limit = ring.length;
+      var first = ring[0];
+      var last = ring[limit - 1];
+      if (limit > 1 && first && last && first[0] === last[0] && first[1] === last[1]) limit -= 1;
+      for (var i = 0; i < limit; i++) {
+        var pt = ring[i];
+        if (!pt || pt.length < 2) continue;
+        lon += Number(pt[0]);
+        lat += Number(pt[1]);
+        n += 1;
+      }
+      if (n > bestN) {
+        bestN = n;
+        best = { lat: lat / n, lon: lon / n };
+      }
+    }
+    if (geom.type === 'Polygon') consider(geom.coordinates && geom.coordinates[0]);
+    else if (geom.type === 'MultiPolygon') {
+      (geom.coordinates || []).forEach(function (poly) { consider(poly && poly[0]); });
+    }
+    return best;
+  }
+
   function rollupPayload(payload) {
     if (!payload) return payload;
     if (payload.artm_rollup) {
       restoreSectorIndex(payload);
-      return payload;
+      return sectorOnlyPayload(payload);
     }
-    if (!state.fc) return payload;
+    if (!state.fc) return sectorOnlyPayload(payload);
     var zones = payload.zones || [];
     if (!zones.length) return payload;
     var byName = sectorIndex();
     var groups = {};
-    var unmatched = [];
     zones.forEach(function (row) {
       if (!row) return;
       var key = normName(row.zone_name || row.name || row.nomsp);
       var feature = key && byName[key];
-      if (!feature) {
-        unmatched.push(row);
-        return;
-      }
+      if (!feature) return;
       var sp23 = String(feature.properties.sp23);
       if (!groups[sp23]) groups[sp23] = { feature: feature, rows: [] };
       groups[sp23].rows.push(row);
     });
     var sectorIds = Object.keys(groups);
-    if (!sectorIds.length) return payload;
+    if (!sectorIds.length) return sectorOnlyPayload(payload);
     var artmZones = [];
     var features = [];
     sectorIds.forEach(function (sp23) {
@@ -432,18 +486,6 @@
         geometry: group.feature.geometry,
         properties: Object.assign({}, zone),
       });
-    });
-    var originalFeatures = (payload.geojson && payload.geojson.features) || [];
-    unmatched.forEach(function (row) {
-      artmZones.push(row);
-      var gid = String(row.geo_id);
-      var feature = null;
-      originalFeatures.forEach(function (item) {
-        if (feature) return;
-        var props = item && item.properties;
-        if (props && String(props.geo_id) === gid) feature = item;
-      });
-      if (feature) features.push(feature);
     });
     return {
       zones: artmZones,
@@ -576,7 +618,11 @@
     });
     return order.map(function (sector) {
       var rec = groups[sector];
-      if (rec._n) {
+      var anchor = featureAnchor(sectorFeature(sector));
+      if (anchor) {
+        rec.orig_lat = anchor.lat;
+        rec.orig_lon = anchor.lon;
+      } else if (rec._n) {
         rec.orig_lat = rec._lat / rec._n;
         rec.orig_lon = rec._lon / rec._n;
       }
@@ -605,6 +651,7 @@
     rollupPayload: rollupPayload,
     expandToTracts: expandToTracts,
     rollupOriginFlows: rollupOriginFlows,
+    isSectorFeature: isSectorFeature,
     canonicalizeSelection: canonicalizeSelection,
     sameZones: sameZones,
   };

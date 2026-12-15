@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>PopGen · Actual OD survey (PM23) · Buildings</title>
+  <title>PopGen · Actual OD survey (OD23) · Buildings</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Outfit:wght@500;600;700&display=swap" rel="stylesheet">
@@ -13,14 +13,15 @@
   <link rel="stylesheet" href="assets/loading-overlay.css" />
   <link rel="stylesheet" href="assets/dashboard-nav.css" />
   <link rel="stylesheet" href="assets/dashboard-shell.css?v=10" />
-  <link rel="stylesheet" href="assets/dashboard-embed.css?v=10" />
-  <script src="assets/dashboard-embed.js?v=1"></script>
-  <script src="assets/dashboard-zone-ui.js?v=27"></script>
+  <link rel="stylesheet" href="assets/dashboard-embed.css?v=12" />
+  <script src="assets/dashboard-embed.js?v=2"></script>
+  <script src="assets/dashboard-zone-ui.js?v=31"></script>
   <script src="assets/loading-overlay.js?v=11"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="assets/dashboard-map-basemap.js?v=14"></script>
-  <script src="assets/dashboard-map-transit.js?v=5"></script>
-  <script src="assets/dashboard-map-artm.js?v=4"></script>
+  <script src="assets/dashboard-map-transit.js?v=9"></script>
+  <script src="assets/dashboard-i18n.js?v=14"></script>
+  <script src="assets/dashboard-map-artm.js?v=8"></script>
   <script src="https://cdn.jsdelivr.net/npm/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
@@ -470,8 +471,8 @@
   <div class="app">
     <header class="shell">
       <div>
-        <h1>Actual OD survey · PM23 buildings</h1>
-        <div class="tagline">Greater Montreal · PM23 actual OD</div>
+        <h1>Actual OD survey · OD23 buildings</h1>
+        <div class="tagline">Greater Montreal · OD23 actual OD</div>
       </div>
       <nav class="dash-nav" aria-label="OD dashboard views">
         <a class="dash-nav-link" data-page="od-zones" href="?view=zones">Zone maps</a>
@@ -510,13 +511,13 @@
           <div class="preset-filter-row">
             <span class="preset-row" id="presetChips"></span>
             <span class="advanced">
-              <span>Custom (t)</span>
-              <label>min <input type="number" id="customMinKg" step="1" min="0" value="0" placeholder="0"></label>
-              <label>max <input type="number" id="customMaxKg" step="1" min="0" placeholder="∞"></label>
-              <button type="button" class="btn" id="applyCustomRange">Apply</button>
+              <span data-i18n="customT">Custom (t)</span>
+              <label><span data-i18n="minWord">min</span> <input type="number" id="customMinKg" step="1" min="0" value="0" placeholder="0"></label>
+              <label><span data-i18n="maxWord">max</span> <input type="number" id="customMaxKg" step="1" min="0" placeholder="∞"></label>
+              <button type="button" class="btn" id="applyCustomRange" data-i18n="apply">Apply</button>
             </span>
           </div>
-          <button type="button" class="btn secondary map-top-zone-clear" id="clearBuildingZone">Show all zones</button>
+          <button type="button" class="btn secondary map-top-zone-clear" id="clearBuildingZone" data-i18n="showAllZones">Show all zones</button>
           <span class="zone-sel-chips" id="buildingZoneChips"></span>
           <span class="pill map-top-count" id="bldgMapCount">zones: —</span>
         </div>
@@ -528,11 +529,11 @@
               <span id="legendEmissionsMid">—</span>
               <span id="legendEmissionsMax">—</span>
             </div>
-            <div class="emissions-legend-caption" id="buildingLegendCaption">Zone choropleth · click a zone to load its buildings</div>
+            <div class="emissions-legend-caption" id="buildingLegendCaption" data-i18n="buildingLegend">Zone choropleth · click a zone to load its buildings</div>
           </div>
           <nav class="dash-subnav map-toolbar-attribution" data-attribution-nav aria-label="Building attribution">
-            <button type="button" class="dash-subnav-link active" data-attribution="rules">Rules-based</button>
-            <button type="button" class="dash-subnav-link" data-attribution="dest">Destination zone</button>
+            <button type="button" class="dash-subnav-link active" data-attribution="rules" data-i18n="rulesBased">Rules-based</button>
+            <button type="button" class="dash-subnav-link" data-attribution="dest" data-i18n="destZone">Destination zone</button>
           </nav>
         </div>
       </div>
@@ -565,9 +566,16 @@
     </section>
   </div>
 
-  <script src="assets/dashboard-nav.js?v=17"></script>
+  <script src="assets/dashboard-nav.js?v=19"></script>
   <script>
     const IS_EMBED = !!(window.DashEmbed && DashEmbed.isEmbed);
+    function tr(key, vars) {
+      if (window.DashI18n && DashI18n.t) return DashI18n.t(key, vars);
+      return key;
+    }
+    function localNum(text) {
+      return (window.DashI18n && DashI18n.num) ? DashI18n.num(text) : text;
+    }
     const DASH_PAGE = (document.body.dataset.dashPage || 'zones').trim();
     const IS_ZONE_PAGE = DASH_PAGE === 'zones';
     const IS_BUILDING_PAGE = DASH_PAGE === 'buildings' || DASH_PAGE === 'od-buildings';
@@ -577,6 +585,23 @@
         return DashZoneUi.zoneLabel(geoId, meta || {});
       }
       return String(geoId != null ? geoId : '');
+    }
+
+    function labelForSelected(gid) {
+      const row = (typeof findZoneRowForBuilding === 'function')
+        ? (findZoneRowForBuilding(gid, activeBuildingBy()) || {})
+        : {};
+      return zoneCt(gid, row);
+    }
+
+    function selectionCountLabel() {
+      const ids = selectedGeoIdList();
+      return ids.length > 1 ? (ids.length + ' ' + tr('zonesWord')) : labelForSelected(selectedGeoId);
+    }
+
+    function sectorIdsForLabel(fallbackIds) {
+      const selected = selectedGeoIdList();
+      return selected.length ? selected : (fallbackIds || []);
     }
 
     /** Same host as this page when served by Flask; override with ?api=http://127.0.0.1:5051 */
@@ -708,16 +733,16 @@
         ? DashZoneUi.selectionLabel(ids, (gid) => zoneCt(gid, findZoneRowForBuilding(gid, zb)))
         : (ids.length > 1 ? ids.length + ' zones' : zoneCt(ids[0], rows[0]));
       title.textContent = label || 'Zone';
-      sub.textContent = (zb === 'dest' ? 'Destination zone' : 'Rules-based zone')
-        + (ids.length > 1 ? ' · combined' : '')
-        + ' · click a building for details';
+      sub.textContent = (zb === 'dest' ? tr('panelBuildingDest') : tr('panelBuildingRules'))
+        + (ids.length > 1 ? ' · ' + tr('panelCombined') : '')
+        + ' · ' + tr('panelBuildingHint');
       const kg = formatKgCo2e(agg.total_emissions_g);
       const trips = formatTripsNum(agg.trips_weighted || agg.trips);
       const km = agg.total_distance_km != null ? formatNum(agg.total_distance_km) + ' km' : '—';
       body.innerHTML =
-        '<dt>CO₂</dt><dd>' + kg + ' kg CO₂e</dd>' +
-        '<dt>Car trips</dt><dd>' + trips + '</dd>' +
-        '<dt>Distance</dt><dd>' + km + '</dd>';
+        '<dt>' + tr('co2Emissions') + '</dt><dd>' + kg + ' ' + tr('kgCo2e') + '</dd>' +
+        '<dt>' + tr('carTrips') + '</dt><dd>' + trips + '</dd>' +
+        '<dt>' + tr('distanceLabel') + '</dt><dd>' + km + '</dd>';
       const buildingOpen = document.getElementById('buildingPanel')
         && document.getElementById('buildingPanel').classList.contains('open');
       panel.classList.toggle('open', !buildingOpen);
@@ -777,7 +802,7 @@
       const street = addr ? addr.split(',')[0].trim() : '';
       if (street) return street + (id ? (' · ' + id) : '');
       if (b.name && String(b.name).trim()) return String(b.name).trim();
-      return id ? ('Building ' + id) : 'Building';
+      return id ? (tr('buildingWord') + ' ' + id) : tr('buildingWord');
     }
 
     function disposeBuildingLabelLayer(viewKey) {
@@ -1113,50 +1138,64 @@
       renderBuildingSelectionLabel(viewKey, feature, buildingFallback);
     }
 
+    /** Name of the selected ARTM sector that contains the building (never a tract id). */
+    function buildingSectorLabel(b) {
+      const ids = selectedGeoIdList();
+      const tract = b && b.zone_geo_id != null ? String(b.zone_geo_id) : '';
+      let sector = ids.length === 1 ? ids[0] : '';
+      if (tract && window.DashMapArtm && DashMapArtm.expandToTracts) {
+        const hit = ids.find((sid) => DashMapArtm.expandToTracts([sid]).map(String).indexOf(tract) >= 0);
+        if (hit) sector = hit;
+      }
+      return sector ? labelForSelected(sector) : null;
+    }
+
+    let lastBuildingPanelArgs = null;
     function showBuildingPanel(detail, viewKey, fallback) {
       const panel = document.getElementById('buildingPanel');
       const title = document.getElementById('buildingPanelTitle');
       const sub = document.getElementById('buildingPanelSub');
       const body = document.getElementById('buildingPanelBody');
       if (!panel || !title || !sub || !body) return;
+      lastBuildingPanelArgs = [detail, viewKey, fallback];
       const b = normalizeBuildingMetrics(
         detail && detail.building
           ? detail.building
           : (detail && detail.building_id ? detail : (fallback || {}))
       );
       const spec = MAP_SPECS.find(s => s.key === viewKey);
-      const byLabel = (spec && spec.buildingBy === 'dest') ? 'Destination attribution' : 'Rules attribution';
-      title.textContent = b.name && String(b.name).trim() ? String(b.name).trim() : ('Building ' + (b.building_id || ''));
+      const byLabel = (spec && spec.buildingBy === 'dest') ? tr('attribDest') : tr('attribRules');
+      title.textContent = b.name && String(b.name).trim() ? String(b.name).trim() : (tr('buildingWord') + ' ' + (b.building_id || ''));
       const partsNote = b.footprint_parts > 1
-        ? (' · ' + Number(b.footprint_parts).toLocaleString() + ' footprint parts in source GIS')
+        ? (' · ' + tr('footprintParts', { n: localNum(Number(b.footprint_parts).toLocaleString('en-US')) }))
         : '';
-      sub.textContent = byLabel + (selectedGeoId ? (' · ' + zoneCt(selectedGeoId)) : '')
-        + (' · ' + formatTripsNum(buildingDisplayTrips(b)) + ' trips · '
-          + formatKgCo2e(b.total_emissions_g) + ' kg CO₂e · '
+      sub.textContent = byLabel + (selectedGeoId ? (' · ' + labelForSelected(selectedGeoId)) : '')
+        + (' · ' + formatTripsNum(buildingDisplayTrips(b)) + ' ' + tr('tripsUnit') + ' · '
+          + formatKgCo2e(b.total_emissions_g) + ' ' + tr('kgCo2e') + ' · '
           + formatDistanceKm(b.total_distance_km) + partsNote);
       const addr = b.address != null ? String(b.address).trim() : '';
       const rows = [
-        ['Building ID', b.building_id],
-        ['Address', addr || null],
-        ['CT', zoneCt(b.zone_geo_id, b)],
-        ['Type', b.type],
-        ['Use class', b.use_class],
-        ['Municipality', b.csdname],
-        ['Units', b.units != null ? formatNum(b.units) : null],
-        ['Floors', b.floors != null ? formatNum(b.floors) : null],
-        ['Floor area (sq ft)', b.sq_ft != null ? formatNum(b.sq_ft) : null],
-        ['Car trips', formatTripsNum(buildingDisplayTrips(b))],
-        ['Distance traveled', formatDistanceKm(b.total_distance_km)],
-        ['CO₂ (kg)', formatKgCo2e(b.total_emissions_g)],
+        ['buildingId', b.building_id],
+        ['addressLabel', addr || null],
+        ['artmSector', buildingSectorLabel(b)],
+        ['typeLabel', b.type],
+        ['useClass', b.use_class],
+        ['municipality', b.csdname],
+        ['unitsLabel', b.units != null ? formatNum(b.units) : null],
+        ['floorsLabel', b.floors != null ? formatNum(b.floors) : null],
+        ['floorArea', b.sq_ft != null ? formatNum(b.sq_ft) : null],
+        ['carTrips', formatTripsNum(buildingDisplayTrips(b))],
+        ['distanceTraveled', formatDistanceKm(b.total_distance_km)],
+        ['co2kg', formatKgCo2e(b.total_emissions_g)],
       ];
-      const alwaysShow = { 'Car trips': true, 'Distance traveled': true, 'CO₂ (kg)': true, 'Building ID': true };
+      const alwaysShow = { carTrips: true, distanceTraveled: true, co2kg: true, buildingId: true };
       body.innerHTML = rows
         .filter(r => {
           if (alwaysShow[r[0]]) return r[1] != null;
-          if (r[0] === 'Address') return !!r[1];
+          if (r[0] === 'addressLabel') return !!r[1];
           return r[1] != null && String(r[1]).trim() !== '' && String(r[1]).trim() !== '—';
         })
-        .map(r => '<dt>' + r[0] + '</dt><dd>' + String(r[1]) + '</dd>')
+        .map(r => '<dt>' + tr(r[0]) + '</dt><dd>' + String(r[1]) + '</dd>')
         .join('');
       panel.classList.add('open');
     }
@@ -1305,15 +1344,15 @@
       const legend = document.getElementById('buildingLegendCaption');
       if (clearBtn) clearBtn.classList.toggle('visible', !!selectedGeoId);
       const label = (window.DashZoneUi && DashZoneUi.selectionLabel)
-        ? DashZoneUi.selectionLabel(selectedGeoIdList(), (gid) => zoneCt(gid))
-        : (selectedGeoIdList().length > 1 ? selectedGeoIdList().length + ' zones' : zoneCt(selectedGeoId));
+        ? DashZoneUi.selectionLabel(selectedGeoIdList(), (gid) => labelForSelected(gid))
+        : (selectedGeoIdList().length > 1 ? selectedGeoIdList().length + ' zones' : labelForSelected(selectedGeoId));
       if (hint) {
         hint.textContent = selectedGeoId
-          ? (label + ' · Ctrl/Cmd+click another zone to add · click a building for details')
-          : 'Click a zone to explore its buildings · Ctrl/Cmd+click to add more';
+          ? tr('buildingHintSelected', { name: label })
+          : tr('buildingHintIdle');
       }
       if (legend && !selectedGeoId) {
-        legend.textContent = 'Zone choropleth · click a zone to load building footprints';
+        legend.textContent = tr('buildingLegend');
       }
       if (IS_EMBED && window.DashEmbed) DashEmbed.syncHint();
     }
@@ -1333,18 +1372,17 @@
         const trunc = payload && payload.truncated;
         const fabricTrunc = payload && payload.fabricTruncated;
         if (nFabric || nInv) {
-          let txt = (selectedGeoIdList().length > 1 ? selectedGeoIdList().length + ' zones' : ('zone ' + selectedGeoId))
-            + ': ' + (nFabric || nInv).toLocaleString() + ' footprints';
-          if (nInv && nFabric && nInv < nFabric) txt += ' · ' + nInv.toLocaleString() + ' in filter';
-          if (trunc) txt += ' · filter truncated';
-          if (fabricTrunc) txt += ' · fabric truncated';
+          let txt = tr('footprints', { zone: selectionCountLabel(), n: localNum((nFabric || nInv).toLocaleString('en-US')) });
+          if (nInv && nFabric && nInv < nFabric) txt += ' · ' + tr('inFilter', { n: localNum(nInv.toLocaleString('en-US')) });
+          if (trunc) txt += ' · ' + tr('truncFilter');
+          if (fabricTrunc) txt += ' · ' + tr('truncFabric');
           el.textContent = txt;
         } else {
-          el.textContent = (selectedGeoIdList().length > 1 ? selectedGeoIdList().length + ' zones' : ('zone ' + selectedGeoId)) + ': 0 buildings';
+          el.textContent = tr('noBuildings', { zone: selectionCountLabel() });
         }
       } else {
         const zones = (mapViews[key] && mapViews[key].zonePayload && mapViews[key].zonePayload.zones) || [];
-        el.textContent = 'zones: ' + zones.length.toLocaleString() + ' · click to drill down';
+        el.textContent = tr('zonesDrill', { n: localNum(zones.length.toLocaleString('en-US')) });
       }
     }
 
@@ -1363,25 +1401,11 @@
 
     async function selectBuildingZone(geoId, ev) {
       const zid = String(geoId);
-      const toggle = window.DashZoneUi && DashZoneUi.clickIsMultiToggle
-        ? DashZoneUi.clickIsMultiToggle(ev)
-        : false;
-      let next;
-      if (toggle) {
-        next = (window.DashZoneUi && DashZoneUi.toggleGeoId)
-          ? DashZoneUi.toggleGeoId(selectedGeoIdList(), zid)
-          : (isSelectedGeoId(zid)
-            ? selectedGeoIdList().filter((id) => id !== zid)
-            : selectedGeoIdList().concat([zid]));
-      } else if (selectedGeoIdList().length === 1 && selectedGeoId === zid) {
-        return;
-      } else {
-        next = [zid];
-      }
-      if (!next.length) {
-        clearBuildingZoneSelection();
+      // Multi-select is disabled on Buildings: each click replaces the selection.
+      if (selectedGeoIdList().length === 1 && selectedGeoId === zid) {
         return;
       }
+      const next = [zid];
       buildingZoneLoadToken++;
       setSelectedGeoIds(next);
       clearBuildingSelection();
@@ -1397,7 +1421,7 @@
       renderAllBuildingMaps(false);
       const token = buildingZoneLoadToken;
       const countEl = document.getElementById('bldgMapCount');
-      if (countEl) countEl.textContent = (next.length > 1 ? next.length + ' zones' : ('zone ' + zid)) + ': loading…';
+      if (countEl) countEl.textContent = (next.length > 1 ? next.length + ' zones' : labelForSelected(zid)) + '…';
       try {
         await loadBuildingsForSelectedZone();
         if (token !== buildingZoneLoadToken) return;
@@ -1415,8 +1439,8 @@
       DashZoneUi.renderSelectionChips(
         document.getElementById('buildingZoneChips'),
         selectedGeoIdList(),
-        (gid) => zoneCt(gid),
-        (gid) => selectBuildingZone(gid, { ctrlKey: true, metaKey: true })
+        (gid) => labelForSelected(gid),
+        () => clearBuildingZoneSelection()
       );
     }
 
@@ -1497,22 +1521,22 @@
       return JSON.parse(text);
     }
     function formatNum(n) {
-      if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
-      if (n >= 1e3) return (n / 1e3).toFixed(1) + 'k';
-      return Number(n).toLocaleString();
+      if (n >= 1e6) return localNum((n / 1e6).toFixed(1) + 'M');
+      if (n >= 1e3) return localNum((n / 1e3).toFixed(1) + 'k');
+      return localNum(Number(n).toLocaleString('en-US'));
     }
     function formatTripsNum(n) {
       return window.DashZoneUi ? DashZoneUi.formatTrips(n) : String(Math.round(Number(n) || 0));
     }
     function formatBuildingTripsLabel(b) {
-      return formatTripsNum(buildingDisplayTrips(b)) + ' trips';
+      return formatTripsNum(buildingDisplayTrips(b)) + ' ' + tr('tripsUnit');
     }
     function formatDistanceKm(km) {
       const n = Number(km);
       if (!Number.isFinite(n) || n < 0) return '0 km';
-      if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M km';
-      if (n >= 1e3) return (n / 1e3).toFixed(1) + 'k km';
-      return n.toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' km';
+      if (n >= 1e6) return localNum((n / 1e6).toFixed(2) + 'M km');
+      if (n >= 1e3) return localNum((n / 1e3).toFixed(1) + 'k km');
+      return localNum(n.toLocaleString('en-US', { maximumFractionDigits: 1 }) + ' km');
     }
 
     /** Explicit 0 for buildings with no trip/emission data (never null/undefined). */
@@ -1539,14 +1563,14 @@
 
     function buildingMetricsTooltipHtml(b) {
       const m = normalizeBuildingMetrics(b);
-      const tripsLabel = formatTripsNum(buildingDisplayTrips(m)) + ' trips';
+      const tripsLabel = formatTripsNum(buildingDisplayTrips(m)) + ' ' + tr('tripsUnit');
       const shareHint = m.trips_is_capacity_share
-        ? '<br><span style="color:#8b9cb8;font-size:10px">Zone household share (not routed legs)</span>'
+        ? '<br><span style="color:#8b9cb8;font-size:10px">' + tr('householdShare') + '</span>'
         : '';
-      return '<div style="font-size:11px"><strong>Building ' + String(m.building_id) + '</strong><br>'
-        + formatKgCo2e(m.total_emissions_g) + ' kg CO₂e · ' + tripsLabel + ' · '
+      return '<div style="font-size:11px"><strong>' + tr('buildingWord') + ' ' + String(m.building_id) + '</strong><br>'
+        + formatKgCo2e(m.total_emissions_g) + ' ' + tr('kgCo2e') + ' · ' + tripsLabel + ' · '
         + formatDistanceKm(m.total_distance_km) + shareHint + '<br>'
-        + '<span style="color:#5eead4">Click for details</span></div>';
+        + '<span style="color:#5eead4">' + tr('clickDetails') + '</span></div>';
     }
     function zonesByIdFromList(zones) {
       if (window.DashZoneUi && DashZoneUi.zonesByIdFromList) {
@@ -1576,8 +1600,8 @@
         body = DashZoneUi.zoneTooltipHtml(zid, propsOrZone, zonesById);
       } else {
         const row = propsOrZone || {};
-        const t = ((Number(row.total_emissions_g) || 0) / 1e6).toFixed(1) + ' t';
-        const trips = formatTripsNum(row.trips) + ' trips';
+        const t = localNum(((Number(row.total_emissions_g) || 0) / 1e6).toFixed(1) + ' t');
+        const trips = formatTripsNum(row.trips) + ' ' + tr('tripsUnit');
         const dist = formatDistanceKm(resolveZoneDistanceKm(row, zonesById));
         body = '<div style="font-size:11px"><strong>' + zoneCt(zid, row) + '</strong><br>' +
           t + ' · ' + trips + (dist ? (' · ' + dist) : '') + '</div>';
@@ -1775,7 +1799,7 @@
         const midT = (minT + maxT) / 2;
         const fmtT = (t) => {
           const n = Number(t) || 0;
-          return n >= 100 ? Math.round(n).toLocaleString() : (Math.round(n * 10) / 10).toLocaleString();
+          return localNum(n >= 100 ? Math.round(n).toLocaleString('en-US') : (Math.round(n * 10) / 10).toLocaleString('en-US'));
         };
         if (elMin) elMin.textContent = fmtT(minT);
         if (elMid) elMid.textContent = fmtT(midT);
@@ -1784,11 +1808,11 @@
       const cap = document.getElementById('buildingLegendCaption');
       if (cap && IS_BUILDING_PAGE) {
         if (legendMode === 'zone') {
-          cap.textContent = 'Zone choropleth (t CO₂) · click a zone to load building footprints';
+          cap.textContent = tr('buildingLegend');
         } else if (legendMode === 'zone_buildings') {
-          cap.textContent = 'Building emissions (kg CO₂e) · grey = no trips · zone ' + zoneCt(selectedGeoId);
+          cap.textContent = tr('buildingEmissions') + ' · ' + selectionCountLabel();
         } else {
-          cap.textContent = 'Building emissions (kg CO₂e) · grey = no trips';
+          cap.textContent = tr('buildingEmissions');
         }
       }
     }
@@ -1841,7 +1865,10 @@
       const g = Number(emissionsG);
       if (!Number.isFinite(g) || g === 0) return '0';
       const kg = g / 1000;
-      return kg.toLocaleString(undefined, { maximumFractionDigits: 2, minimumFractionDigits: 0 });
+      if (kg >= 1000 && window.DashZoneUi && DashZoneUi.compactCount) {
+        return DashZoneUi.compactCount(kg);
+      }
+      return localNum(kg.toLocaleString('en-US', { maximumFractionDigits: 2, minimumFractionDigits: 0 }));
     }
     function totalEmissionsKg(statsOrG) {
       if (statsOrG && typeof statsOrG === 'object') {
@@ -1866,35 +1893,35 @@
     function formatEmissionsTonnes(t) {
       const n = Number(t);
       if (!Number.isFinite(n) || n <= 0) return '0 t';
-      if (n >= 1000) return n.toLocaleString(undefined, { maximumFractionDigits: 0 }) + ' t';
-      if (n >= 100) return n.toFixed(0) + ' t';
-      if (n >= 10) return n.toFixed(1) + ' t';
-      return n.toFixed(2) + ' t';
+      if (n >= 1000) return localNum(n.toLocaleString('en-US', { maximumFractionDigits: 0 }) + ' t');
+      if (n >= 100) return localNum(n.toFixed(0) + ' t');
+      if (n >= 10) return localNum(n.toFixed(1) + ' t');
+      return localNum(n.toFixed(2) + ' t');
     }
     function formatTripsChart(n) {
       const v = Number(n);
       if (!Number.isFinite(v) || v < 0) return '0';
-      if (v >= 1e6) return (v / 1e6).toFixed(1) + 'M';
-      if (v >= 1000) return (v / 1000).toFixed(1) + 'k';
-      return Math.round(v).toLocaleString();
+      if (v >= 1e6) return localNum((v / 1e6).toFixed(1) + 'M');
+      if (v >= 1000) return localNum((v / 1000).toFixed(1) + 'k');
+      return localNum(Math.round(v).toLocaleString('en-US'));
     }
     function donutTooltipLabel(ctx) {
       const label = ctx.label || '';
       const t = Number(ctx.parsed) || 0;
       const arr = ctx.chart.data.datasets[0].data;
       const total = arr.reduce((a, b) => a + b, 0);
-      const pct = total ? ((t / total) * 100).toFixed(1) : '0';
-      return label + ': ' + formatEmissionsTonnes(t) + ' (' + pct + '%)';
+      const pct = localNum((total ? ((t / total) * 100).toFixed(1) : '0') + '%');
+      return label + tr('colonSep') + formatEmissionsTonnes(t) + ' (' + pct + ')';
     }
     function barEmissionsTooltipLabel(ctx) {
       const label = ctx.label || '';
       const t = Number(ctx.parsed && ctx.parsed.y != null ? ctx.parsed.y : ctx.parsed) || 0;
-      return label + ': ' + formatEmissionsTonnes(t);
+      return label + tr('colonSep') + formatEmissionsTonnes(t);
     }
     function barTripsTooltipLabel(ctx) {
       const label = ctx.label || '';
       const v = Number(ctx.parsed && ctx.parsed.y != null ? ctx.parsed.y : ctx.parsed) || 0;
-      return label + ': ' + formatTripsChart(v) + ' trips';
+      return label + tr('colonSep') + formatTripsChart(v) + ' ' + tr('tripsUnit');
     }
     function avgEmissionsKgPerTrip(avgG) {
       const g = Number(avgG);
@@ -2452,9 +2479,8 @@
         v.map.removeLayer(v.heatLayer);
       }
       const countEl = document.getElementById(v.countEl);
-      const label = (spec && spec.countLabel) || 'zones';
       if (countEl && mapType !== 'building') {
-        countEl.textContent = label + ': ' + list.length.toLocaleString();
+        countEl.textContent = tr('zonesCount', { n: localNum(list.length.toLocaleString('en-US')) });
       }
     }
 
@@ -2853,7 +2879,7 @@
         const footprintFeatures = fabricFc.features || [];
 
         if (!valid.length && !footprintFeatures.length) {
-          if (countEl) countEl.textContent = 'zone ' + selectedGeoId + ': 0 buildings';
+          if (countEl) countEl.textContent = tr('noBuildings', { zone: selectionCountLabel() });
           return;
         }
 
@@ -2917,12 +2943,15 @@
         const nFabric = footprintFeatures.length || valid.length;
         const nInventory = buildings.length;
         if (countEl) {
-          let txt = 'zone ' + selectedGeoId + ': ' + nFabric.toLocaleString() + ' footprints';
+          let txt = tr('footprints', {
+            zone: selectionCountLabel(),
+            n: localNum(nFabric.toLocaleString('en-US')),
+          });
           if (nInventory < nFabric) {
-            txt += ' · ' + nInventory.toLocaleString() + ' with trip data';
+            txt += ' · ' + tr('withTripData', { n: localNum(nInventory.toLocaleString('en-US')) });
           }
-          if (truncated) txt += ' · inventory filter truncated';
-          if (payload && payload.fabricTruncated) txt += ' · fabric truncated';
+          if (truncated) txt += ' · ' + tr('truncFilter');
+          if (payload && payload.fabricTruncated) txt += ' · ' + tr('truncFabric');
           countEl.textContent = txt;
         }
         try {
@@ -2933,7 +2962,7 @@
       } catch (err) {
         console.error('renderBuildingLayer:', err);
         const msg = (err && err.message) ? String(err.message) : 'unknown error';
-        if (countEl) countEl.textContent = 'zone ' + selectedGeoId + ': render error — ' + msg;
+        if (countEl) countEl.textContent = selectionCountLabel() + tr('colonSep') + tr('renderError') + ' — ' + msg;
       }
     }
 
@@ -2954,8 +2983,9 @@
         v.zoneLayer = L.geoJSON(fc, {
           pane: 'zonePane',
           filter(feature) {
-            const t = feature.geometry && feature.geometry.type;
-            return t === 'Polygon' || t === 'MultiPolygon';
+            return window.DashMapArtm && DashMapArtm.isSectorFeature
+              ? DashMapArtm.isSectorFeature(feature)
+              : false;
           },
           style(feature) {
             const p = feature.properties;
@@ -3001,7 +3031,7 @@
             const zid = String(p.geo_id);
             const isSelZone = drillDown && isSelectedGeoId(p.geo_id);
             const actionHint = zoneClickable
-              ? '<br><span style="color:#5eead4">Click to load · Ctrl/Cmd+click to add</span>'
+              ? '<br><span style="color:#5eead4">' + tr('clickLoad') + '</span>'
               : '';
             if (!isSelZone) {
               bindZoneHoverTooltip(layer, zid, p, zonesById, actionHint, v.map);
@@ -3027,6 +3057,7 @@
 
       v.zoneLayer = L.layerGroup({ pane: 'zonePane' }).addTo(v.map);
       zones.forEach(z => {
+        if (!(z && (z.artm || z.sp23))) return;
         const zid = String(z.geo_id);
         const isSel = highlight && isSelectedGeoId(zid);
         const isIncoming = !IS_BUILDING_PAGE && highlight && incomingOriginGeoIds.has(zid);
@@ -3042,7 +3073,7 @@
           className: (isIncoming ? 'zone-selected ' : '') + (drillDown && !isSel ? 'zone-drill-peer' : ''),
         });
         const actionHint = zoneClickable
-          ? '<br><span style="color:#5eead4">Click to load · Ctrl/Cmd+click to add</span>'
+          ? '<br><span style="color:#5eead4">' + tr('clickLoad') + '</span>'
           : '';
         const isSelMarker = drillDown && isSel;
         if (!isSelMarker) {
@@ -3476,7 +3507,7 @@
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'chip' + (p.id === activePresetId ? ' active' : '');
-        b.textContent = p.label;
+        b.textContent = p.id === 'all' ? tr('presetAll') : p.label;
         b.addEventListener('click', () => {
           if (p.id === activePresetId) return;
           activePresetId = p.id;
@@ -3530,12 +3561,12 @@
       }
       const hint = document.getElementById('liveHint');
       if (hint) {
-        if (loading) hint.textContent = 'Loading data…';
+        if (loading) hint.textContent = tr('loadingData');
         else if (IS_BUILDING_PAGE) hint.textContent = selectedGeoId
-          ? (((window.DashZoneUi && DashZoneUi.selectionLabel)
-            ? DashZoneUi.selectionLabel(selectedGeoIdList(), (gid) => zoneCt(gid))
-            : zoneCt(selectedGeoId)) + ' · building points loaded')
-          : 'Click a zone to explore its buildings · Ctrl/Cmd+click to add more';
+          ? tr('buildingPointsLoaded', { name: ((window.DashZoneUi && DashZoneUi.selectionLabel)
+            ? DashZoneUi.selectionLabel(selectedGeoIdList(), (gid) => labelForSelected(gid))
+            : labelForSelected(selectedGeoId)) })
+          : tr('buildingHintIdle');
         else hint.textContent = 'Click a zone to trace incoming trips';
       }
     }
@@ -3622,10 +3653,7 @@
     }
 
     function applySidebarCharts(byCategory, zoneStats, zoneLabel) {
-      const islandCats = (bootCacheBuildings && bootCacheBuildings.by_category) || [];
-      const cats = (byCategory && byCategory.length)
-        ? byCategory
-        : scaleCategoriesForZone(islandCats, zoneStats);
+      const cats = (byCategory && byCategory.length) ? byCategory : null;
       if (cats && cats.length) {
         initCharts(cats);
         updateChartTitles(zoneLabel || '');
@@ -3659,8 +3687,8 @@
           : rows[0],
         {
           zone_label: (window.DashZoneUi && DashZoneUi.selectionLabel)
-            ? DashZoneUi.selectionLabel(ids, (gid) => zoneCt(gid, findZoneRowForBuilding(gid, zb)))
-            : (ids.length > 1 ? ids.length + ' zones' : zoneCt(ids[0], rows[0])),
+            ? DashZoneUi.selectionLabel(sectorIdsForLabel(ids), (gid) => labelForSelected(gid))
+            : (sectorIdsForLabel(ids).length > 1 ? sectorIdsForLabel(ids).length + ' zones' : labelForSelected(sectorIdsForLabel(ids)[0])),
           kpi_scope: 'zone',
           geo_ids: ids,
         }
@@ -3712,9 +3740,10 @@
         const stats = (window.DashZoneUi && DashZoneUi.aggregateZoneStats)
           ? Object.assign({}, DashZoneUi.aggregateZoneStats(rows), { geo_ids: ids, kpi_scope: 'zone' })
           : Object.assign({}, rows[0], { geo_ids: ids });
+        const labelIds = sectorIdsForLabel(ids);
         const zoneLabel = (window.DashZoneUi && DashZoneUi.selectionLabel)
-          ? DashZoneUi.selectionLabel(ids, (gid) => zoneCt(gid, findZoneRowForBuilding(gid, zb)))
-          : (ids.length > 1 ? ids.length + ' zones' : zoneCt(ids[0]));
+          ? DashZoneUi.selectionLabel(labelIds, (gid) => labelForSelected(gid))
+          : (labelIds.length > 1 ? labelIds.length + ' zones' : labelForSelected(labelIds[0]));
         const tractIds = (window.DashMapArtm && DashMapArtm.expandToTracts)
           ? DashMapArtm.expandToTracts(ids)
           : ids;
@@ -3753,8 +3782,6 @@
       if (subEl) {
         if (stats.zone_label) {
           subEl.textContent = stats.zone_label;
-        } else if (stats.kpi_scope === 'island_eligible') {
-          subEl.textContent = 'CMM residents · island-touch';
         } else {
           subEl.textContent = '';
         }
@@ -3834,6 +3861,7 @@
       checkDashboardServerCapabilities();
       if (window.DashNav) DashNav.applyStoredAttributionPanels();
       initMaps();
+      if (!selectedGeoId) updateBuildingPageHint();
       signalEmbedMapShellReady();
       finishEmbedMapPaint();
       if (!IS_EMBED) setKpiLoading(true);
@@ -3892,27 +3920,44 @@
             ensureMap: function (key) {
               ensureMapView(key);
             },
-            onSwitch: function () {
+            onSwitch: function (key, attr) {
+              // Use the clicked attribution immediately — parent URL can still say "dest".
+              const activeKey = key || (attr === 'dest' ? 'bldgDest' : 'bldgRules');
+              const by = attr === 'dest' ? 'dest' : 'rules';
               const resetRange = ensureActivePresetVisible();
               renderPresetChips();
               if (resetRange) {
-                refreshAllMaps();
+                refreshAllMaps().then(function () {
+                  ensureMapView(activeKey);
+                  renderAllBuildingMaps(false);
+                  const v = mapViews[activeKey];
+                  if (v && v.map) v.map.invalidateSize(true);
+                  if (selectedGeoId) showZoneInfoPanel();
+                });
                 return;
               }
-              const key = activeBuildingViewKey();
-              const view = mapViews[key];
-              const needsDraw = !view || !view.zoneLayer || view.renderedZonePayload !== view.zonePayload;
+              ensureMapView(activeKey);
               const paint = function () {
                 updateEmissionScales();
-                if (needsDraw) renderAllBuildingMaps(false);
-                if (view && view.map) view.map.invalidateSize(true);
+                renderAllBuildingMaps(false);
+                const view = mapViews[activeKey];
+                if (view && view.map) {
+                  view.map.invalidateSize(true);
+                  window.setTimeout(function () {
+                    if (view.map) view.map.invalidateSize(true);
+                    renderAllBuildingMaps(false);
+                  }, 80);
+                  window.setTimeout(function () {
+                    if (view.map) view.map.invalidateSize(true);
+                  }, 320);
+                }
                 updateBuildingPageHint();
                 refreshSelectedBuildingForActiveView();
                 if (selectedGeoId) {
-                  notifyParentZoneSelection(selectedZonesQueryValue(), activeBuildingBy(), false);
+                  showZoneInfoPanel();
+                  notifyParentZoneSelection(selectedZonesQueryValue(), by, false);
                 }
               };
-              const by = activeBuildingBy();
               if (buildingScaleLoaded[by]) paint();
               else loadBuildingEmissionScale(by).then(paint);
             },
@@ -3940,9 +3985,9 @@
           const hint = document.getElementById('liveHint');
           if (hint) {
             const label = (window.DashZoneUi && DashZoneUi.selectionLabel)
-              ? DashZoneUi.selectionLabel(selectedGeoIdList(), (gid) => zoneCt(gid))
+              ? DashZoneUi.selectionLabel(selectedGeoIdList(), (gid) => labelForSelected(gid))
               : zoneCt(selectedGeoId);
-            hint.textContent = label + ' · Ctrl/Cmd+click another zone to add';
+            hint.textContent = tr('buildingHintAdd', { name: label });
           }
         }
         const applyCustom = document.getElementById('applyCustomRange');
@@ -4005,6 +4050,18 @@
         console.error(e);
       }
     }
+    window.addEventListener('dash-lang-change', () => {
+      renderPresetChips();
+      updateBuildingPageHint();
+      const zonePanel = document.getElementById('zoneInfoPanel');
+      if (zonePanel && zonePanel.classList.contains('open')) showZoneInfoPanel();
+      const buildingPanel = document.getElementById('buildingPanel');
+      if (buildingPanel && buildingPanel.classList.contains('open') && lastBuildingPanelArgs) {
+        showBuildingPanel(...lastBuildingPanelArgs);
+      }
+      updateEmissionScales();
+      renderAllBuildingMaps(false);
+    });
     load();
   </script>
 </body>

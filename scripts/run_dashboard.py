@@ -952,6 +952,14 @@ def api_health():
     })
 
 
+@app.errorhandler(404)
+def api_not_found(err):
+    """Unknown API routes answer in JSON like the rest of the API."""
+    if _is_api_request(request.path):
+        return jsonify({"error": "not_found", "path": request.path}), 404
+    return err
+
+
 @app.errorhandler(500)
 def api_internal_error(err):
     """Never return HTML 500 for API routes."""
@@ -1365,6 +1373,8 @@ def api_od10_zone_map():
     zone_by = (request.args.get("zone_by", "rules") or "rules").strip().lower()
     if zone_by == "meeting":
         zone_by = "rules"
+    if zone_by not in ("rules", "dest"):
+        zone_by = "rules"
     include_geojson = str(request.args.get("include_geojson", "1")).strip().lower() not in (
         "0", "false", "no", "off",
     )
@@ -1777,29 +1787,38 @@ def _od10_category_rows_from_query(cur, rows) -> list[dict]:
 def _od10_scale_categories_for_zone(
     categories: list[dict], zone_stats: dict | None
 ) -> list[dict]:
-    """Approximate zone mix from island totals when leg-level breakdown is unavailable."""
+    """Resize one zone's own purpose mix so the bars match that zone's totals.
+
+    The shares stay the zone's shares. This is not the island-wide mix.
+    """
     if not categories or not zone_stats:
         return []
     z_emis = float(zone_stats.get("total_emissions_g") or 0)
     z_trips = float(zone_stats.get("trips") or 0)
     z_km = float(zone_stats.get("total_distance_km") or 0)
-    island_emis = sum(float(c.get("total_emissions_g") or 0) for c in categories)
-    island_trips = sum(float(c.get("trips") or 0) for c in categories)
-    island_km = sum(float(c.get("total_distance_km") or 0) for c in categories)
-    if island_emis <= 0 or z_emis <= 0:
+    src_emis = sum(float(c.get("total_emissions_g") or 0) for c in categories)
+    src_trips = sum(float(c.get("trips") or 0) for c in categories)
+    src_km = sum(float(c.get("total_distance_km") or 0) for c in categories)
+    if src_emis <= 0 or z_emis <= 0:
         return []
-    emis_ratio = z_emis / island_emis
-    trips_ratio = (z_trips / island_trips) if island_trips > 0 else emis_ratio
-    km_ratio = (z_km / island_km) if island_km > 0 else emis_ratio
+    emis_ratio = z_emis / src_emis
+    trips_ratio = (z_trips / src_trips) if src_trips > 0 else emis_ratio
+    km_ratio = (z_km / src_km) if src_km > 0 else emis_ratio
     out: list[dict] = []
     for c in categories:
+        trips = float(c.get("trips") or 0) * trips_ratio
+        emis = float(c.get("total_emissions_g") or 0) * emis_ratio
+        km = float(c.get("total_distance_km") or 0) * km_ratio
         out.append({
             "category": c.get("category"),
-            "trips": float(c.get("trips") or 0) * trips_ratio,
-            "trips_legs": float(c.get("trips") or 0) * trips_ratio,
-            "total_emissions_g": float(c.get("total_emissions_g") or 0) * emis_ratio,
-            "total_emissions_tonnes": float(c.get("total_emissions_g") or 0) * emis_ratio / 1e6,
-            "total_distance_km": float(c.get("total_distance_km") or 0) * km_ratio,
+            "trips": trips,
+            "trips_legs": trips,
+            "trips_weighted": trips,
+            "total_emissions_g": emis,
+            "total_emissions_g_weighted": emis,
+            "total_emissions_tonnes": emis / 1e6,
+            "total_distance_km": km,
+            "total_distance_km_weighted": km,
         })
     return out
 
@@ -1898,22 +1917,121 @@ def _od10_zone_by_category_from_routes(cur, geo_id: str | list[str], *, zone_by:
     return _od10_category_rows_from_query(cur, cur.fetchall())
 
 
+def _od10_zone_by_category_from_travel_reason(
+    cur,
+    geo_id: str | list[str],
+    *,
+    zone_by: str,
+    zone_column: str | None = None,
+    apply_island: bool = True,
+) -> list[dict]:
+    """Per-zone travel-reason mix from the same column as the island chart.
+
+    Scaling the island mix makes every zone show the same share (for example
+    work at 27.4%). This query keeps each zone's own reasons.
+
+    ``zone_column`` overrides the attribution column. Rules charts normally use
+    ``emission_zone_geo_id``. A few zones have totals but no rows in that
+    column; the caller then passes ``orig_geo_id`` so those trips still chart.
+    """
+    detail = _od10_detail_table(cur)
+    if not detail or not _column_exists(cur, detail, "travel_reason"):
+        return []
+    if not (
+        _column_exists(cur, detail, "d_fexp")
+        and _column_exists(cur, detail, "expanded_emissions_g")
+        and _column_exists(cur, detail, "distance_m")
+    ):
+        return []
+    ids = _parse_geo_id_list(geo_id)
+    if not ids:
+        return []
+    mode = "dest" if (zone_by or "rules").strip().lower() == "dest" else "rules"
+    if zone_column:
+        if not _column_exists(cur, detail, zone_column):
+            return []
+        zcol = zone_column
+    else:
+        zcol = _od10_zone_detail_column(cur, detail, zone_by=mode)
+    if not zcol:
+        return []
+    emis_leg = (
+        "route_emissions_g"
+        if _column_exists(cur, detail, "route_emissions_g")
+        else "expanded_emissions_g"
+    )
+    # The lat/lon box used as an island stand-in stops at -73.78 and drops
+    # L'Île-Bizard and other west-island tracts. Skip it when matching those
+    # trips by origin or destination instead of emission_zone_geo_id.
+    island_sql = _od10_detail_island_sql(cur, detail, prefix="d") if apply_island else "TRUE"
+    zone_match = _od10_zone_match_sql("d", zcol)
+    cur.execute(
+        f"""
+        SELECT COALESCE(NULLIF(btrim(d.travel_reason::text), ''), 'other') AS category,
+               COUNT(*)::double precision,
+               COALESCE(SUM(d.d_fexp), 0)::double precision,
+               COALESCE(SUM(d.{emis_leg}), 0)::double precision,
+               COALESCE(SUM(d.expanded_emissions_g), 0)::double precision,
+               COALESCE(SUM(d.distance_m), 0)::double precision / 1000.0,
+               COALESCE(SUM(d.distance_m * d.d_fexp), 0)::double precision / 1000.0
+        FROM {SCHEMA}.{detail} d
+        WHERE {island_sql}
+          AND {zone_match}
+        GROUP BY 1
+        ORDER BY 5 DESC
+        """,
+        (ids,),
+    )
+    out: list[dict] = []
+    for cat, legs, tw, e, ew, dist_km, dist_w in cur.fetchall():
+        e = float(e or 0)
+        ew = float(ew or 0)
+        row = {
+            "category": cat,
+            "trips": float(legs or 0),
+            "trips_legs": float(legs or 0),
+            "trips_weighted": float(tw or 0),
+            "total_emissions_g": e,
+            "total_emissions_g_legs": e,
+            "total_emissions_g_weighted": ew,
+            "total_emissions_tonnes": e / 1e6,
+            "total_emissions_tonnes_weighted": ew / 1e6,
+            "total_distance_km": float(dist_km or 0),
+            "total_distance_km_weighted": float(dist_w or 0),
+        }
+        out.append(_od10_promote_weighted_row(row))
+    return out
+
+
 def _od10_zone_by_category(cur, geo_id: str | list[str], *, zone_by: str, zone_stats: dict | None) -> list[dict]:
-    by_category = _od10_zone_by_category_from_detail(cur, geo_id, zone_by=zone_by)
+    by_category = _od10_zone_by_category_from_travel_reason(cur, geo_id, zone_by=zone_by)
+    if not _od10_zone_by_category_is_usable(by_category):
+        by_category = _od10_zone_by_category_from_detail(cur, geo_id, zone_by=zone_by)
     if not _od10_zone_by_category_is_usable(by_category):
         by_category = _od10_zone_by_category_from_routes(cur, geo_id, zone_by=zone_by)
-    if not _od10_zone_by_category_is_usable(by_category):
-        by_category = _od10_scale_categories_for_zone(
-            _od10_fetch_global_by_category(cur), zone_stats
-        )
-    return by_category
+    if _od10_zone_by_category_is_usable(by_category):
+        return by_category
+    # Rules totals live on emission_zone_geo_id. Nine tracts, including
+    # L'Île-Bizard, have zone totals but no legs tagged with that id.
+    # Their trips still have a purpose on the origin (rules) or destination.
+    mode = "dest" if (zone_by or "rules").strip().lower() == "dest" else "rules"
+    touch_col = "dest_geo_id" if mode == "dest" else "orig_geo_id"
+    touched = _od10_zone_by_category_from_travel_reason(
+        cur, geo_id, zone_by=zone_by, zone_column=touch_col, apply_island=False
+    )
+    if not _od10_zone_by_category_is_usable(touched):
+        return []
+    scaled = _od10_scale_categories_for_zone(touched, zone_stats)
+    return scaled if scaled else touched
 
 
 def _od10_zone_selection_label(geo_ids: list[str], zone_codes: dict, zone_names: dict) -> str:
     if not geo_ids:
         return ""
-    if len(geo_ids) > 1:
-        return f"{len(geo_ids)} zones"
+    # Every id inside one ARTM sector carries the sector name, so count names, not ids.
+    sectors = list(dict.fromkeys(zone_names.get(g) or g for g in geo_ids))
+    if len(sectors) > 1:
+        return f"{len(sectors)} zones"
     geo_id = geo_ids[0]
     nom = zone_names.get(geo_id)
     if nom:
@@ -2895,6 +3013,7 @@ def _od10_merge_incoming_payloads(dest_ids: list[str], payloads: list[dict]) -> 
     lats: list[float] = []
     lons: list[float] = []
     zone_trips = zone_emis = zone_km = 0.0
+    dropped_trips = dropped_emis = dropped_km = 0.0
     base: dict | None = None
     for p in payloads:
         if not p:
@@ -2919,6 +3038,10 @@ def _od10_merge_incoming_payloads(dest_ids: list[str], payloads: list[dict]) -> 
         for f in p.get("flows") or []:
             oid = str(f.get("orig_geo_id") or "").strip()
             if not oid or oid in dest_set:
+                if oid and oid in dest_set:
+                    dropped_trips += float(f.get("trips") or 0)
+                    dropped_emis += float(f.get("total_emissions_g") or 0)
+                    dropped_km += float(f.get("total_distance_km") or 0)
                 continue
             acc = by_orig.get(oid)
             if acc is None:
@@ -2959,12 +3082,17 @@ def _od10_merge_incoming_payloads(dest_ids: list[str], payloads: list[dict]) -> 
     out["dest_zone_distance_km"] = zone_km
     out["dest_rules_trips"] = zone_trips
     out["dest_rules_emissions_g"] = zone_emis
-    if len(dest_ids) > 1:
-        out["dest_zone_label"] = f"{len(dest_ids)} zones"
-        out["zone_label"] = f"{len(dest_ids)} zones"
-    intra_trips = max(0.0, zone_trips - ext_trips)
-    intra_emis = max(0.0, zone_emis - ext_emis)
-    intra_km = max(0.0, zone_km - ext_km)
+    names = {str(p.get("dest_geo_id")): p.get("dest_zone_name") for p in payloads if p}
+    sectors = {names.get(d) or d for d in dest_ids}
+    if len(sectors) > 1:
+        out["dest_zone_label"] = f"{len(sectors)} zones"
+        out["zone_label"] = f"{len(sectors)} zones"
+    # Trips that stay inside the selection were removed from the origin list.
+    # Keep them as intra-zone even when the zone KPI is smaller than the
+    # external flows, so the row does not disappear and shares can sum to 100%.
+    intra_trips = dropped_trips + max(0.0, zone_trips - ext_trips - dropped_trips)
+    intra_emis = dropped_emis + max(0.0, zone_emis - ext_emis - dropped_emis)
+    intra_km = dropped_km + max(0.0, zone_km - ext_km - dropped_km)
     if intra_trips > 0 or intra_emis > 0:
         out["intra_zone"] = {
             "orig_geo_id": dest_ids[0],
@@ -3600,7 +3728,7 @@ if __name__ == "__main__":
     )
     ap.add_argument(
         "--show-boundary-button",
-        default=True,
+        default=_str_to_bool(os.environ.get("DASH_SHOW_BOUNDARY_BUTTON", "true")),
         type=_str_to_bool,
         metavar="BOOL",
         help="Show the Boundaries menu (default: true). Pass false to hide it.",

@@ -18,6 +18,40 @@ html.dash-embed #pageLoading {
   display: none !important;
 }
 
+/* Boundaries keeps its own find/about column. The host hides its emissions sidebar. */
+html.dash-embed body[data-dash-page="od-boundaries"] .app {
+  display: grid;
+  grid-template-columns: minmax(260px, 320px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+}
+
+html.dash-embed body[data-dash-page="od-boundaries"] aside.sidebar {
+  display: block !important;
+  grid-row: 1;
+  grid-column: 1;
+  max-height: none;
+  height: 100%;
+  overflow: auto;
+}
+
+html.dash-embed body[data-dash-page="od-boundaries"] .main {
+  grid-row: 1;
+  grid-column: 2;
+  height: 100%;
+  min-height: 0;
+}
+
+html.dash-embed body[data-dash-page="od-boundaries"] #map {
+  min-height: 0;
+  height: 100%;
+}
+
+html.dash-embed body[data-dash-page="od-boundaries"] #pageLoading {
+  display: block !important;
+}
+
 html.dash-embed .main {
   flex: 1 1 auto;
   display: flex;
@@ -126,7 +160,15 @@ html.dash-embed .map-top-strip .emissions-legend-ticks {
 }
 
 html.dash-embed .map-top-strip .emissions-legend-caption {
-  display: none;
+  display: block;
+  text-align: center;
+  font-size: 0.58rem;
+  line-height: 1.2;
+  color: var(--muted);
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 html.dash-embed .preset-filter-row {

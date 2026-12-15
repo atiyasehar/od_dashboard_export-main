@@ -1,22 +1,22 @@
 # OD Dashboard — User Manual
 
-This guide covers **running and using** the PopGen Actual OD survey (PM23) dashboard. For full installation, database restore, and developer settings, see the main [README](../README.md).
+This guide covers **running and using** the PopGen Actual OD survey (**OD23**) dashboard. For full installation, database restore, and developer settings, see the main [README](../README.md).
 
 ---
 
 ## 1. What the dashboard shows
 
-The dashboard explores **car trip emissions** on the Montreal metropolitan area using precomputed survey data (OD10 / PM23):
+The dashboard explores **Montreal island emissions** from CMM island-eligible car trips using precomputed survey data (**OD23**):
 
 | View | Purpose |
 |------|---------|
 | **Home** | Summary KPIs and charts (trips, CO₂, distance) |
 | **Zone maps** | Choropleth maps of emissions by traffic zone |
-| **Buildings** | Building footprints and emissions inside the selected zone(s) |
+| **Buildings** | Building footprints and emissions inside the selected zone |
 | **Flows** | Incoming trip flows into the selected destination zone(s) |
 | **Boundaries** | Zone outline reference map (optional; can be hidden in config) |
 
-You can select **more than one zone**. Click replaces the selection; **Ctrl/Cmd** or **Shift** click adds or removes. Sidebar KPIs, charts, buildings, and incoming flows **add up** across the selection.
+On **Zone maps** and **Flows**, you can select **more than one zone**. Click replaces the selection; **Ctrl/Cmd** or **Shift** click adds or removes. Sidebar KPIs, charts, and incoming flows **add up** across the selection. **Buildings** uses a **single zone** at a time (click replaces the selection).
 
 Maps use OpenStreetMap (no API key). A **Transit overlay** control (bottom-left) shows STM metro, REM, exo trains, and STM buses. Data is read from a local PostgreSQL database (`od_dashboard`). The dashboard is **read-only** — you explore precomputed results; you do not edit the database from the UI.
 
@@ -167,7 +167,7 @@ The top navigation bar appears on every page:
 | Tab | Description |
 |-----|-------------|
 | **Zone maps** | Regional choropleth views |
-| **Buildings** | Building footprints and detail for the selected zone(s) |
+| **Buildings** | Building footprints and detail for the selected zone |
 | **Flows** | Origin-to-destination flow arcs for the selected destination(s) |
 | **Boundaries** | Zone polygon outlines (shown by default) |
 
@@ -206,17 +206,17 @@ Map tabs may include multiple choropleth variants (e.g. emissions intensity, tri
 
 ### 8.3 Buildings
 
-Buildings load for the **selected zone(s)** — pick at least one zone first.
+Buildings load for the **selected zone** — pick a zone first (one zone at a time on this view).
 
 **How to use:**
 
-1. Open **Buildings** from the nav (or select zones on the zone map and navigate here).
-2. Click a **zone** on the choropleth if none is selected. Ctrl/Cmd or Shift click to add more. The map loads footprints for the whole selection.
+1. Open **Buildings** from the nav (or select a zone on the zone map and navigate here).
+2. Click a **zone** on the choropleth if none is selected. A new click **replaces** the selection (multi-select is not used on Buildings).
 3. **Click a building** polygon to open detail: trips, CO₂ (shown to **2 decimal places** in kg), distance, and charts for that building.
-4. Toggle **Rules-based** / **Destination zone** attribution to match the zone map logic.
-5. Use filters (minimum emissions, etc.) to reduce clutter on dense zones.
+4. Toggle **Rules-based** / **Destination zone** attribution to match the zone map logic. **Rules-based** is the default when the page loads.
+5. Use emission range filters to reduce clutter on dense zones.
 
-If the map is empty, confirm a zone is selected and the health check shows building data loaded.
+If the map is empty, confirm a zone is selected and the health check shows building data loaded. Hard-refresh if the rules map stays blank after switching attribution.
 
 ### 8.4 Flows
 
@@ -240,14 +240,14 @@ A reference map of zone polygon outlines. Useful for checking zone IDs and shape
 
 ## 9. Rules-based vs destination attribution
 
-Throughout the dashboard you will see two parallel metrics:
+Throughout the dashboard you will see two parallel metrics. **Rules-based** is the default on load (Zone maps, Buildings, and Flows).
 
 | Attribution | Short label in UI | Use when |
 |-------------|-------------------|----------|
-| Rules-based | Rules-based | Emissions follow route / meeting attribution rules |
+| Rules-based (default) | Rules-based | Emissions follow route / meeting attribution rules |
 | Destination zone | Destination zone | Emissions assigned to the zone where the trip ends |
 
-KPIs, zone colors, building totals, and flow widths all respect the active attribution mode. Compare both modes to see how attribution choice affects results.
+KPIs, zone colors, building totals, and flow widths all respect the active attribution mode. Compare both modes to see how attribution choice affects results. Switching modes keeps the zone selection on **Zone maps**; on **Buildings**, the map for the active mode is shown (rules by default).
 
 ---
 
@@ -271,7 +271,7 @@ Restart the server after changing `deploy.env`.
 | Browser shows “connection refused” | Start the server (`start_dashboard.ps1` / `.sh`). Check `PORT`. |
 | Maps blank, sidebar shows errors | Open `/api/health`. Fix database connection in `deploy.env`. |
 | Wrong database / empty maps | Confirm dump was restored; `db_port` in health must match `PGPORT`. |
-| Buildings map empty | **Select a zone** on the map first (Ctrl/Cmd+click to add more). |
+| Buildings map empty | **Select a zone** on the map first (single zone). Hard-refresh if Rules-based stays blank after switching from Destination. |
 | UI looks old or broken | Hard refresh: **Ctrl+Shift+R** (Windows/Linux) or **Cmd+Shift+R** (Mac). |
 | `Address already in use` | Another program (or old dashboard) uses your `PORT`. Stop it or change `PORT`. |
 | PowerShell “not digitally signed” | `powershell -ExecutionPolicy Bypass -File .\scripts\start_dashboard.ps1` or `python scripts/run_dashboard.py --bundle-root .` |

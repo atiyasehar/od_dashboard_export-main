@@ -1,8 +1,8 @@
 # OD dashboard export
 
-Portable **PM23 survey** dashboard — CMM island-eligible car trips, zone maps, buildings, and flows.
+Portable **OD23 survey** dashboard — CMM island-eligible car trips, Montreal island emissions, zone maps, buildings, and flows.
 
-Click a zone to select it. **Ctrl/Cmd** or **Shift** click adds or removes zones; KPIs, charts, buildings, and incoming flows then **sum** across the selection (flows that stay inside the selection are dropped from the incoming list). Maps use **OpenStreetMap** tiles (dimmed, no API key). Bottom-left **Transit overlay** draws STM metro, REM, exo trains, and STM buses from official GTFS.
+Click a zone to select it. On **Zone maps** and **Flows**, **Ctrl/Cmd** or **Shift** click adds or removes zones; KPIs, charts, and incoming flows then **sum** across the selection (flows that stay inside the selection are dropped from the incoming list). **Buildings** uses one zone at a time. Attribution defaults to **Rules-based**. Maps use **OpenStreetMap** tiles (dimmed, no API key). Bottom-left **Transit overlay** draws STM metro, REM, exo trains, and STM buses from official GTFS.
 
 **Runtime needs only:** this folder + PostgreSQL database **`od_dashboard`** (schema **`public`**). No PopGen2023 repo or `Synthetic2023` database on the target machine. No map or transit API keys.
 

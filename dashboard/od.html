@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>PopGen · Actual OD survey (PM23) emissions</title>
+  <title>PopGen · Actual OD survey (OD23) emissions</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Outfit:wght@500;600;700&display=swap" rel="stylesheet">
@@ -12,13 +12,14 @@
   <link rel="stylesheet" href="assets/loading-overlay.css" />
   <link rel="stylesheet" href="assets/dashboard-nav.css" />
   <link rel="stylesheet" href="assets/dashboard-shell.css?v=11" />
-  <link rel="stylesheet" href="assets/dashboard-embed.css?v=10" />
-  <script src="assets/dashboard-embed.js?v=1"></script>
+  <link rel="stylesheet" href="assets/dashboard-embed.css?v=12" />
+  <script src="assets/dashboard-embed.js?v=2"></script>
   <script src="assets/loading-overlay.js?v=11"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="assets/dashboard-map-basemap.js?v=14"></script>
-  <script src="assets/dashboard-map-transit.js?v=5"></script>
-  <script src="assets/dashboard-map-artm.js?v=4"></script>
+  <script src="assets/dashboard-map-transit.js?v=9"></script>
+  <script src="assets/dashboard-i18n.js?v=14"></script>
+  <script src="assets/dashboard-map-artm.js?v=8"></script>
   <script src="https://cdn.jsdelivr.net/npm/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
@@ -250,8 +251,8 @@
   <div class="app">
     <header class="shell">
       <div>
-        <h1>Actual OD survey · PM23 emissions</h1>
-        <div class="tagline">Greater Montreal · PM23 actual OD</div>
+        <h1>Actual OD survey · OD23 emissions</h1>
+        <div class="tagline">Greater Montreal · OD23 actual OD</div>
       </div>
       <nav class="dash-nav" aria-label="OD dashboard views">
         <a class="dash-nav-link" data-page="od-zones" href="?view=zones">Zone maps</a>
@@ -307,7 +308,7 @@
         Use the map tabs to switch between rules-based and destination zone views.
       </p>
       <div class="charts-row-2">
-        <div class="card"><h3>Emissions by travel reason (t CO₂)</h3><canvas id="chart-emissions"></canvas></div>
+        <div class="card"><h3>Emissions by travel reason (kg CO₂e)</h3><canvas id="chart-emissions"></canvas></div>
         <div class="card"><h3>Trips by travel reason</h3><canvas id="chart-trips"></canvas></div>
       </div>
       <div class="charts-stack">
@@ -322,10 +323,10 @@
           <div class="preset-filter-row">
             <span class="preset-row" id="presetChips"></span>
             <span class="advanced">
-              <span>Custom (t)</span>
-              <label>min <input type="number" id="customMinKg" step="1" min="0" value="0" placeholder="0"></label>
-              <label>max <input type="number" id="customMaxKg" step="1" min="0" placeholder="∞"></label>
-              <button type="button" class="btn" id="applyCustomRange">Apply</button>
+              <span data-i18n="customT">Custom (t)</span>
+              <label><span data-i18n="minWord">min</span> <input type="number" id="customMinKg" step="1" min="0" value="0" placeholder="0"></label>
+              <label><span data-i18n="maxWord">max</span> <input type="number" id="customMaxKg" step="1" min="0" placeholder="∞"></label>
+              <button type="button" class="btn" id="applyCustomRange" data-i18n="apply">Apply</button>
             </span>
           </div>
           <span class="pill map-top-count" id="zoneCount">zones: —</span>
@@ -338,11 +339,11 @@
               <span id="legendEmissionsMid">—</span>
               <span id="legendEmissionsMax">—</span>
             </div>
-            <div class="emissions-legend-caption">Emissions by zone · t CO₂e (green low → red high)</div>
+            <div class="emissions-legend-caption" data-i18n="legendCaption">Emissions by zone · t CO₂e (green low → red high)</div>
           </div>
           <nav class="dash-subnav map-toolbar-attribution" data-attribution-nav aria-label="Zone attribution">
-            <button type="button" class="dash-subnav-link active" data-attribution="rules">Rules-based</button>
-            <button type="button" class="dash-subnav-link" data-attribution="dest">Destination zone</button>
+            <button type="button" class="dash-subnav-link active" data-attribution="rules" data-i18n="rulesBased">Rules-based</button>
+            <button type="button" class="dash-subnav-link" data-attribution="dest" data-i18n="destZone">Destination zone</button>
           </nav>
         </div>
       </div>
@@ -365,15 +366,15 @@
           <div class="sub" id="zonePanelSub"></div>
           <div class="zone-sel-chips" id="zoneSelChips"></div>
           <dl class="zone-kv" id="zonePanelBody"></dl>
-          <button type="button" class="btn" id="viewIncomingFlows" style="margin-top:0.75rem;width:100%">View incoming flows</button>
+          <button type="button" class="btn" id="viewIncomingFlows" style="margin-top:0.75rem;width:100%" data-i18n="viewFlows">View incoming flows</button>
         </div>
       </div>
     </section>
   </div>
 
-  <script src="assets/dashboard-nav.js?v=17"></script>
+  <script src="assets/dashboard-nav.js?v=19"></script>
   <script src="assets/dashboard-config.js?v=3"></script>
-  <script src="assets/dashboard-zone-ui.js?v=27"></script>
+  <script src="assets/dashboard-zone-ui.js?v=31"></script>
   <script>
     const IS_EMBED = !!(window.DashEmbed && DashEmbed.isEmbed);
 
@@ -447,10 +448,18 @@
       return 'rules';
     }
 
+    function tr(key, vars) {
+      if (window.DashI18n && DashI18n.t) return DashI18n.t(key, vars);
+      return key;
+    }
+    function localNum(text) {
+      return (window.DashI18n && DashI18n.num) ? DashI18n.num(text) : text;
+    }
+
     function setMapHint(viewKey) {
       const view = viewKey || activeViewKey();
       const hint = document.getElementById('liveHint');
-      if (hint) hint.textContent = view === 'dest' ? 'Destination zone map' : 'Rules-based zone map';
+      if (hint) hint.textContent = view === 'dest' ? tr('destZoneMap') : tr('rulesZoneMap');
       if (IS_EMBED && window.DashEmbed) DashEmbed.syncHint();
     }
 
@@ -488,9 +497,9 @@
       return JSON.parse(text);
     }
     function formatNum(n) {
-      if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
-      if (n >= 1e3) return (n / 1e3).toFixed(1) + 'k';
-      return Number(n).toLocaleString();
+      if (n >= 1e6) return localNum((n / 1e6).toFixed(1) + 'M');
+      if (n >= 1e3) return localNum((n / 1e3).toFixed(1) + 'k');
+      return localNum(Number(n).toLocaleString('en-US'));
     }
     function shortChartLabel(s, maxLen) {
       if (s == null || s === '') return '';
@@ -550,7 +559,7 @@
       const midT = (minT + maxT) / 2;
       const fmtT = (t) => {
         const n = Number(t) || 0;
-        return n >= 100 ? Math.round(n).toLocaleString() : (Math.round(n * 10) / 10).toLocaleString();
+        return localNum(n >= 100 ? Math.round(n).toLocaleString('en-US') : (Math.round(n * 10) / 10).toLocaleString('en-US'));
       };
       const elMin = document.getElementById('legendEmissionsMin');
       const elMid = document.getElementById('legendEmissionsMid');
@@ -559,7 +568,12 @@
       if (elMid) elMid.textContent = fmtT(midT);
       if (elMax) elMax.textContent = fmtT(maxT);
     }
-    function formatKgCo2e(emissionsG) { return Math.round((Number(emissionsG) || 0) / 1000).toLocaleString(); }
+    function formatKgCo2e(emissionsG) {
+      const kg = Math.round((Number(emissionsG) || 0) / 1000);
+      return (window.DashZoneUi && DashZoneUi.compactCount)
+        ? DashZoneUi.compactCount(kg)
+        : localNum(kg.toLocaleString('en-US'));
+    }
     function totalEmissionsKg(statsOrG) {
       if (statsOrG && typeof statsOrG === 'object') {
         const g = Number(statsOrG.total_emissions_g);
@@ -602,11 +616,11 @@
       return emissionsGramsFromRow(rowOrG) / 1000;
     }
     function formatEmissionsChart(v) {
-      const n = Number(v);
-      if (!Number.isFinite(n) || n <= 0) return '0 kg CO₂e';
-      if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M kg CO₂e';
-      if (n >= 1e3) return (n / 1e3).toFixed(1) + 'k kg CO₂e';
-      return Math.round(n).toLocaleString() + ' kg CO₂e';
+      const kg = Number(v);
+      if (!Number.isFinite(kg) || kg <= 0) return '0';
+      if (kg >= 1e6) return (kg / 1e6).toFixed(1) + 'M';
+      if (kg >= 1000) return (kg / 1000).toFixed(1) + 'k';
+      return Math.round(kg).toLocaleString();
     }
     function emissionsDatasetLabel() {
       return 'kg CO₂e';
@@ -631,12 +645,12 @@
       const arr = ctx.chart.data.datasets[0].data;
       const total = arr.reduce((a, b) => a + b, 0);
       const pct = total ? ((t / total) * 100).toFixed(1) : '0';
-      return label + ': ' + formatEmissionsChart(t) + ' (' + pct + '%)';
+      return label + ': ' + formatEmissionsChart(t) + ' kg (' + pct + '%)';
     }
     function barEmissionsTooltipLabel(ctx) {
       const label = ctx.label || '';
       const t = Number(ctx.parsed && ctx.parsed.y != null ? ctx.parsed.y : ctx.parsed) || 0;
-      return label + ': ' + formatEmissionsChart(t);
+      return label + ': ' + formatEmissionsChart(t) + ' kg';
     }
     function barDistanceTooltipLabel(ctx) {
       const label = ctx.label || '';
@@ -728,10 +742,7 @@
     }
 
     function applySidebarCharts(byCategory, zoneStats, zoneLabel) {
-      const islandCats = bootCache && bootCache.by_category;
-      const cats = (byCategory && byCategory.length)
-        ? byCategory
-        : scaleCategoriesForZone(islandCats, zoneStats);
+      const cats = (byCategory && byCategory.length) ? byCategory : null;
       if (cats && cats.length) {
         selectedZoneByCategory = cats;
         initCharts(cats);
@@ -846,7 +857,7 @@
       else if (v.map.hasLayer(v.heatLayer)) { v.map.removeLayer(v.heatLayer); }
       if (viewKey === activeViewKey()) {
         const countEl = document.getElementById('zoneCount');
-        if (countEl) countEl.textContent = 'zones: ' + list.length.toLocaleString();
+        if (countEl) countEl.textContent = tr('zonesCount', { n: localNum(list.length.toLocaleString('en-US')) });
       }
     }
     function zoneRadiusPx(z) { return 4 + emissionNormFromG(z.total_emissions_g) * 16; }
@@ -986,7 +997,11 @@
       if (fc && fc.features && fc.features.length) {
         v.zoneLayer = L.geoJSON(fc, {
           pane: 'zonePane',
-          filter(feature) { const t = feature.geometry && feature.geometry.type; return t === 'Polygon' || t === 'MultiPolygon'; },
+          filter(feature) {
+            return window.DashMapArtm && DashMapArtm.isSectorFeature
+              ? DashMapArtm.isSectorFeature(feature)
+              : false;
+          },
           style(feature) {
             const p = feature.properties;
             const g = (p && p.total_emissions_g) || 0;
@@ -1005,7 +1020,7 @@
             const tip = window.DashZoneUi
               ? DashZoneUi.zoneTooltipHtml(p.geo_id, p, zonesById, zoneDistById)
               : ('<div style="font-size:11px"><strong>Zone ' + String(p.geo_id) + '</strong></div>');
-            layer.bindTooltip(tip + '<br><span style="color:#8b9cb8">Click to select · Ctrl/Cmd+click to add</span>', { direction: 'top', opacity: 1 });
+            layer.bindTooltip(tip + '<br><span style="color:#8b9cb8">' + tr('clickSelect') + '</span>', { direction: 'top', opacity: 1 });
             bindZoneSelectClick(layer, p.geo_id, v.zoneBy);
           },
         }).addTo(v.map);
@@ -1015,6 +1030,7 @@
       }
       v.zoneLayer = L.layerGroup({ pane: 'zonePane' }).addTo(v.map);
       zones.forEach(z => {
+        if (!(z && (z.artm || z.sp23))) return;
         const zid = String(z.geo_id);
         const isSel = highlight && selIds.indexOf(zid) >= 0;
         const m = L.circleMarker([z.lat, z.lon], {
@@ -1025,7 +1041,7 @@
         const tip = window.DashZoneUi
           ? DashZoneUi.zoneTooltipHtml(zid, z, zonesById, zoneDistById)
           : ('<div style="font-size:11px"><strong>Zone ' + zid + '</strong></div>');
-        m.bindTooltip(tip + '<br><span style="color:#8b9cb8">Click to select · Ctrl/Cmd+click to add</span>', { direction: 'top', opacity: 1 });
+        m.bindTooltip(tip + '<br><span style="color:#8b9cb8">' + tr('clickSelect') + '</span>', { direction: 'top', opacity: 1 });
         bindZoneSelectClick(m, z.geo_id, v.zoneBy);
         m._zoneGeoId = z.geo_id;
         m.addTo(v.zoneLayer);
@@ -1201,21 +1217,19 @@
         : (list.length > 1 ? list.length + ' zones' : zoneCt(list[0], rows[0]));
       if (title) title.textContent = label || 'Zone';
       if (sub) {
-        const mode = zoneBy === 'dest'
-          ? 'Destination zone · PM23 actual OD'
-          : 'Rules-based attribution · PM23 actual OD';
+        const mode = zoneBy === 'dest' ? tr('panelDest') : tr('panelRules');
         sub.textContent = list.length > 1
-          ? mode + ' · aggregated · Ctrl/Cmd+click to add or remove'
-          : mode + ' · Ctrl/Cmd+click to add zones';
+          ? mode + ' · ' + tr('panelAggregated') + ' · ' + tr('panelAddRemove')
+          : mode + ' · ' + tr('panelAdd');
       }
       if (body) {
         const kg = formatKgCo2e(agg.total_emissions_g);
         const trips = fmtPopTrips(agg.trips_weighted || agg.trips);
         const km = agg.total_distance_km != null ? formatNum(agg.total_distance_km) + ' km' : '—';
         body.innerHTML =
-          '<dt>CO₂ emissions</dt><dd>' + kg + ' kg CO₂e</dd>' +
-          '<dt>Car trips</dt><dd>' + trips + '</dd>' +
-          '<dt>Distance</dt><dd>' + km + '</dd>';
+          '<dt>' + tr('co2Emissions') + '</dt><dd>' + kg + ' ' + tr('kgCo2e') + '</dd>' +
+          '<dt>' + tr('carTrips') + '</dt><dd>' + trips + '</dd>' +
+          '<dt>' + tr('distanceLabel') + '</dt><dd>' + km + '</dd>';
       }
       if (window.DashZoneUi && DashZoneUi.renderSelectionChips) {
         DashZoneUi.renderSelectionChips(
@@ -1421,7 +1435,7 @@
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'chip' + (p.id === activePresetId ? ' active' : '');
-        b.textContent = p.label;
+        b.textContent = p.id === 'all' ? tr('presetAll') : p.label;
         b.addEventListener('click', () => {
           if (p.id === activePresetId) return;
           activePresetId = p.id;
@@ -1457,11 +1471,7 @@
       const tripsEl = document.getElementById('kpi-' + prefix + '-trips');
       if (tripsEl) tripsEl.textContent = fmtPopTrips(trips);
       const sub = document.getElementById('kpi-' + prefix + '-trips-sub');
-      if (sub) {
-        sub.textContent = stats.kpi_scope === 'island_eligible'
-          ? 'CMM residents · island-touch'
-          : '';
-      }
+      if (sub) sub.textContent = '';
       const kg = totalEmissionsKg(emis);
       const co2El = document.getElementById('kpi-' + prefix + '-co2');
       if (co2El) co2El.textContent = kg != null ? formatNum(kg) : '—';
@@ -1595,6 +1605,7 @@
       if (!IS_EMBED && window.PageLoading) { PageLoading.show(); PageLoading.init(); }
       if (window.DashNav) DashNav.applyStoredAttributionPanels();
       initMaps();
+      setMapHint();
       if (!IS_EMBED) setKpiLoading(true);
       const zonesPromise = refreshZones().catch(err => { console.error('zone maps:', err); return err; });
       const bootPromise = IS_EMBED
@@ -1626,8 +1637,12 @@
             ensureMap: function (key) {
               ensureMapView(key);
             },
-            onSwitch: function (key) {
+            onSwitch: function (key, attr) {
               const viewKey = key || activeViewKey();
+              const zb = attr === 'dest' ? 'dest' : 'rules';
+              // Keep the same multi-selection when flipping rules ↔ dest on this page.
+              const ids = selectedZoneIdList();
+              if (ids.length) setSelectedZoneIds(ids, zb);
               const alreadyDrawn = !!(mapViews[viewKey] && mapViews[viewKey].zoneLayer);
               ensureMapView(viewKey);
               const resetRange = ensureActivePresetVisible();
@@ -1636,6 +1651,10 @@
                 if (!alreadyDrawn) fitMapView(viewKey);
                 else if (mapViews[viewKey] && mapViews[viewKey].map) mapViews[viewKey].map.invalidateSize();
                 setMapHint(viewKey);
+                if (ids.length) {
+                  populateZonePanel(ids, zb);
+                  notifyZoneSelection(ids.join(','), zb);
+                }
               };
               if (resetRange) {
                 refreshZones().then(finish);
@@ -1695,6 +1714,15 @@
     if (IS_EMBED && window.DashEmbed) {
       DashEmbed.bindShow(invalidateActiveMap);
     }
+    window.addEventListener('dash-lang-change', () => {
+      setMapHint();
+      if (IS_EMBED && window.DashEmbed) DashEmbed.syncHint();
+      renderPresetChips();
+      const view = mapViews[activeViewKey()];
+      if (view) view.renderedPayload = null;
+      refreshActiveMapView();
+      if (selectedZoneIdList().length) populateZonePanel(selectedZoneIdList(), selectedZoneBy || activeViewKey());
+    });
     load();
   </script>
 </body>

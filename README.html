@@ -190,7 +190,7 @@
   <div class="hero">
     <h1>CMM · Island-eligible car trips</h1>
     <p class="sub">
-      PM23 survey dashboard — installation, PostgreSQL restore, and operations guide.<br>
+      OD23 survey dashboard — installation, PostgreSQL restore, and operations guide.<br>
       <strong>Runtime:</strong> this bundle + <code>od_dashboard</code> only (no PopGen2023 repo required).
     </p>
 
@@ -224,7 +224,7 @@
 
     <!-- ARCHITECTURE DIAGRAM -->
     <h2 id="overview">Overview &amp; architecture</h2>
-    <p>This bundle is <strong>self-contained</strong>: static HTML/JS maps in the browser talk to a local <strong>Flask</strong> API, which reads <strong>pre-aggregated</strong> PostgreSQL tables in <code>od_dashboard</code> (schema <code>public</code>). Building maps use <code>building_emissions_od10</code> with <strong>expanded PM23 trips</strong> (<code>trips_weighted_*</code>), allocated by zone purpose and building capacity — not one leg per footprint.</p>
+    <p>This bundle is <strong>self-contained</strong>: static HTML/JS maps in the browser talk to a local <strong>Flask</strong> API, which reads <strong>pre-aggregated</strong> PostgreSQL tables in <code>od_dashboard</code> (schema <code>public</code>). Building maps use <code>building_emissions_od10</code> with <strong>expanded OD23 trips</strong> (<code>trips_weighted_*</code>), allocated by zone purpose and building capacity — not one leg per footprint.</p>
 
     <figure class="fig">
       <svg viewBox="0 0 720 220" width="720" height="220" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Architecture diagram">
@@ -264,7 +264,7 @@
 
     <div class="card">
       <p><span class="tag">Privacy</span> Dump contains <strong>aggregates only</strong> — no <code>person_key</code>, no raw trip microdata.</p>
-      <p><span class="tag">Scope</span> CMM residents · car trips touching Montréal island · PM23 survey weighting.</p>
+      <p><span class="tag">Scope</span> CMM residents · car trips touching Montréal island · OD23 survey weighting.</p>
     </div>
 
     <!-- UI WIREFRAME -->
@@ -579,7 +579,7 @@ pip install -r requirements.txt</code></pre>
     </figure>
 
     <div class="footer">
-      <p>Export bundle · PM23 OD survey · Updated 2026-09-14</p>
+      <p>Export bundle · OD23 OD survey · Updated 2026-09-14</p>
       <p>Open this file in any browser: <code>README.html</code></p>
     </div>
   </div>

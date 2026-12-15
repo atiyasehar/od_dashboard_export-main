@@ -93,7 +93,7 @@ class TestIncomingMerge:
         assert x["trips"] == 5
         assert x["total_emissions_g"] == 500
         assert out["dest_zone_trips"] == 18
-        assert out.get("intra_zone")
+        assert out["intra_zone"]["trips"] == 13
 
 
 class TestLabelsAndFlags:
